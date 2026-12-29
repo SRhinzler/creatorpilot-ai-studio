@@ -15,26 +15,34 @@ param(
   [string]$CudaIndex = "https://download.pytorch.org/whl/cu128"
 )
 
-$ErrorActionPreference = "Stop"
+# Windows PowerShell 5.1 turns any text that a native tool writes to stderr into a
+# terminating error when $ErrorActionPreference is "Stop". pip writes its progress
+# bars to stderr, so keep it "Continue" and check $LASTEXITCODE after each command.
+$ErrorActionPreference = "Continue"
 $engineDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
+function Invoke-Step {
+  param([string]$Label, [string[]]$Arguments)
+  & $Python @Arguments 2>&1 | ForEach-Object { Write-Host "$_" }
+  if ($LASTEXITCODE -ne 0) {
+    throw "$Label failed (pip exit code $LASTEXITCODE). Read the messages above. Use Python 3.11 or 3.12 (64-bit) from python.org, then run this script again."
+  }
+}
+
 Write-Host "Using Python: $Python"
-& $Python --version
+& $Python --version 2>&1 | ForEach-Object { Write-Host "$_" }
 if ($LASTEXITCODE -ne 0) {
   throw "Python was not found. Install Python 3.11 or 3.12 (64-bit) from python.org and tick 'Add python.exe to PATH'."
 }
 
-Write-Host "Installing PyTorch with CUDA from $CudaIndex ..."
-& $Python -m pip install --upgrade torch --index-url $CudaIndex
-if ($LASTEXITCODE -ne 0) { throw "PyTorch install failed." }
+Write-Host "Installing PyTorch with CUDA from $CudaIndex ... (large download, this can take several minutes)"
+Invoke-Step -Label "PyTorch install" -Arguments @("-m", "pip", "install", "--upgrade", "torch", "--index-url", $CudaIndex)
 
 Write-Host "Installing engine packages ..."
-& $Python -m pip install -r (Join-Path $engineDir "requirements.txt")
-if ($LASTEXITCODE -ne 0) { throw "Engine package install failed." }
+Invoke-Step -Label "Engine package install" -Arguments @("-m", "pip", "install", "-r", (Join-Path $engineDir "requirements.txt"))
 
 Write-Host "Running the engine self-check ..."
-& $Python (Join-Path $engineDir "worker.py") --hello
-if ($LASTEXITCODE -ne 0) { throw "The engine self-check failed." }
+Invoke-Step -Label "Engine self-check" -Arguments @((Join-Path $engineDir "worker.py"), "--hello")
 
 Write-Host ""
 Write-Host "Done. Restart CreatorPilot AI Studio, open Models and click Install next to SDXL Base 1.0."
