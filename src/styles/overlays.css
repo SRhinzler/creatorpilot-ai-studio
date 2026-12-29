@@ -842,6 +842,35 @@
   line-height: 1.4;
 }
 
+.job-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.job-progress-bar {
+  flex: 1;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.job-progress-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #a8d63c, var(--lime));
+  transition: width 0.3s ease;
+}
+
+.job-progress-value {
+  color: var(--lime);
+  font-size: 9.8px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .job-card-actions {
   display: flex;
   align-items: center;

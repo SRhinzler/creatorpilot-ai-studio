@@ -5,6 +5,7 @@ import {
   Box,
   Clapperboard,
   CloudOff,
+  Cpu,
   Image as ImageIcon,
   Layers3,
   Plus,
@@ -12,7 +13,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { TEMPLATES } from '../data/catalog';
+import { APP_VERSION, TEMPLATES } from '../data/catalog';
 import { useWorkspace } from '../context/WorkspaceContext';
 import type { PageKey, Project, ProjectKind, Template } from '../types';
 
@@ -45,7 +46,8 @@ function FilterIcon({ kind }: { kind: ProjectKind }) {
 }
 
 export function Home({ onNavigate, onOpenProject, onNewProject }: HomeProps) {
-  const { data, activeModel, createProject, deleteProject, notify } = useWorkspace();
+  const { data, activeModel, desktopAvailable, engineStatus, createProject, deleteProject, notify } = useWorkspace();
+  const engineReady = Boolean(engineStatus?.available);
   const [filter, setFilter] = useState<Filter>('All');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -159,13 +161,16 @@ export function Home({ onNavigate, onOpenProject, onNewProject }: HomeProps) {
 
           <div className="engine-state">
             <span className="engine-state-icon">
-              <CloudOff size={21} />
+              {engineReady ? <Cpu size={21} /> : <CloudOff size={21} />}
             </span>
             <div>
-              <h3>Engine not connected</h3>
+              <h3>{engineReady ? 'CUDA engine ready' : 'Engine not connected'}</h3>
               <p>
-                This browser build saves projects, checks model packs and records job states. It cannot run AI
-                inference.
+                {engineReady
+                  ? `${engineStatus?.gpuName ?? 'NVIDIA GPU'}${engineStatus?.vramGb ? ` · ${engineStatus.vramGb} GB VRAM` : ''}. Image jobs run on this device through the local Python worker.`
+                  : desktopAvailable
+                    ? engineStatus?.error || 'Checking the local CUDA engine…'
+                    : 'This browser or Android build saves projects, checks model packs and records job states. It cannot run CUDA inference. Use the Windows desktop app for local image generation.'}
               </p>
             </div>
           </div>
@@ -321,8 +326,8 @@ export function Home({ onNavigate, onOpenProject, onNewProject }: HomeProps) {
       </section>
 
       <footer className="page-footnote">
-        <span>CreatorPilot AI Studio · v0.2 Image Engine slice</span>
-        <span>Sample art is curated for this preview. Generation stays blocked until a local engine and verified model are connected.</span>
+        <span>CreatorPilot AI Studio · v{APP_VERSION} CUDA engine slice</span>
+        <span>Sample art is curated for layout preview. Generated images come only from the local CUDA engine, and a job never completes without a valid PNG.</span>
       </footer>
     </div>
   );

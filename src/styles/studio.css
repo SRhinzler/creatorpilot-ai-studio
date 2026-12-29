@@ -476,6 +476,87 @@ input[type='range']::-moz-range-thumb {
   text-align: center;
 }
 
+.generate-progress {
+  margin-top: 11px;
+  padding: 10px 11px;
+  border: 1px solid rgba(214, 255, 95, 0.16);
+  border-radius: 11px;
+  background: rgba(214, 255, 95, 0.045);
+}
+
+.generate-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.generate-progress-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.generate-progress-head strong {
+  color: var(--lime);
+  font-variant-numeric: tabular-nums;
+}
+
+.generate-bar {
+  height: 6px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.generate-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #a8d63c, var(--lime));
+  transition: width 0.3s ease;
+}
+
+.generate-progress-foot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.generate-progress-foot > span {
+  color: var(--faint);
+  font-size: 9.6px;
+  line-height: 1.45;
+}
+
+.generate-progress-foot .text-button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.engine-check-link {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 8px auto 0;
+  font-size: 10.5px;
+}
+
+.setting-chip-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .control-footnote {
   display: flex;
   align-items: flex-start;

@@ -10,6 +10,7 @@ import {
   Info,
   Lock,
   Minus,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Trash2,
@@ -30,23 +31,28 @@ function formatBytes(bytes: number): string {
 
 const IMPLEMENTED = [
   'Project workspace with sample templates and local persistence',
-  'Image prompt controls, presets, estimates and job submission',
-  'Job state history with honest blocked states and no fake outputs',
-  'Model registry with manifest validation and SHA-256 pack checks',
+  'Model download from Hugging Face with SHA-256 checks (Windows desktop)',
+  'Local SDXL image generation through a PyTorch CUDA worker (Windows desktop)',
+  'Job state history with honest blocked and failed states and no fake outputs',
+  'Model registry with manifest checks, offline pack import and disk verification',
   'Local image import and project asset management',
 ];
 
 const NOT_INCLUDED = [
-  'Local AI inference and CUDA worker',
-  'Exact GPU, VRAM and system disk detection',
   'Video, audio and multi-track export',
-  'Windows installer and Android APK',
+  'Android on-device inference',
+  'Model adapters for video, upscaling and speech',
+  'Windows code signing and auto-update',
 ];
 
 export function Settings({ onNavigate }: SettingsProps) {
   const {
     data,
     activeModel,
+    desktopAvailable,
+    engineStatus,
+    engineChecking,
+    refreshEngine,
     setAutoOpenJobs,
     clearTerminalJobs,
     resetWorkspace,
@@ -54,6 +60,7 @@ export function Settings({ onNavigate }: SettingsProps) {
     notify,
   } = useWorkspace();
   const [confirmReset, setConfirmReset] = useState(false);
+  const engineReady = Boolean(engineStatus?.available);
 
   const importedAssets = useMemo(
     () =>
@@ -143,20 +150,49 @@ export function Settings({ onNavigate }: SettingsProps) {
             <div className="setting-row">
               <div className="setting-copy">
                 <h3>Inference engine</h3>
-                <p>This preview has no engine endpoint. Jobs are validated and recorded only.</p>
+                {engineReady ? (
+                  <p>
+                    CUDA ready · {engineStatus?.gpuName ?? 'NVIDIA GPU'}
+                    {engineStatus?.vramGb ? ` · ${engineStatus.vramGb} GB VRAM` : ''} · PyTorch {engineStatus?.torch ?? '—'}
+                    {engineStatus?.cudaVersion ? ` · CUDA ${engineStatus.cudaVersion}` : ''} · Python {engineStatus?.pythonVersion ?? '—'}
+                  </p>
+                ) : (
+                  <p>
+                    {desktopAvailable
+                      ? engineChecking
+                        ? 'Checking the local CUDA engine…'
+                        : engineStatus?.error || 'The local CUDA engine is not available.'
+                      : 'Image generation needs the Windows desktop app. This build cannot run a CUDA engine.'}
+                  </p>
+                )}
               </div>
-              <span className="locked-chip">
-                <Lock size={12} /> Locked in preview
-              </span>
+              {desktopAvailable ? (
+                <div className="setting-chip-group">
+                  <span className={`state-pill ${engineReady ? 'state-completed' : 'state-blocked'}`}>
+                    {engineReady ? 'CUDA ready' : 'Not available'}
+                  </span>
+                  <button className="text-button" onClick={() => void refreshEngine()} disabled={engineChecking}>
+                    <RefreshCw size={13} className={engineChecking ? 'spin' : ''} /> Check engine
+                  </button>
+                </div>
+              ) : (
+                <span className="locked-chip">
+                  <Lock size={12} /> Desktop app only
+                </span>
+              )}
             </div>
 
             <div className="setting-row">
               <div className="setting-copy">
                 <h3>Model provisioning</h3>
-                <p>Models come from local disk or removable media. There is no download button or account.</p>
+                <p>
+                  {desktopAvailable
+                    ? 'SDXL Base 1.0 downloads from Hugging Face only when you click Install in Model Manager. Every file is checked against its SHA-256 digest. Offline packs also work.'
+                    : 'Models come from local disk or removable media. There is no download button or account in this build.'}
+                </p>
               </div>
               <span className="locked-chip">
-                <ShieldCheck size={12} /> Offline only
+                <ShieldCheck size={12} /> {desktopAvailable ? 'On request' : 'Offline only'}
               </span>
             </div>
           </section>
@@ -279,11 +315,11 @@ export function Settings({ onNavigate }: SettingsProps) {
                 <span className="status-dot is-amber" /> v{APP_VERSION} preview
               </span>
             </div>
-            <p className="eyebrow">Current milestone</p>
-            <h2>Image Engine slice</h2>
+            <h2>CUDA engine slice</h2>
             <p className="about-build-lede">
-              The v0.2 milestone starts with a reliable foundation: projects, model packs, queue states and
-              honest errors. Real inference comes with the desktop engine.
+              The v0.3 milestone adds the Windows desktop engine: model download with SHA-256 checks and
+              local SDXL image generation through a PyTorch CUDA worker. Jobs stay honest when the engine is
+              not available.
             </p>
 
             <div className="about-list-group">
@@ -319,8 +355,14 @@ export function Settings({ onNavigate }: SettingsProps) {
             </div>
 
             <div className="about-model-line">
-              <span className="status-dot is-amber" />
-              <span>{activeModel ? `${activeModel.name} active · engine offline` : 'No active model'}</span>
+              <span className={`status-dot ${engineReady ? 'is-lime' : 'is-amber'}`} />
+              <span>
+                {activeModel
+                  ? `${activeModel.name} active · ${engineReady ? 'CUDA ready' : 'engine offline'}`
+                  : engineReady
+                    ? 'No active model · CUDA ready'
+                    : 'No active model'}
+              </span>
             </div>
 
             <button className="button button-primary side-card-button" onClick={() => onNavigate('models')}>

@@ -16,6 +16,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { useWorkspace } from '../context/WorkspaceContext';
 import { APP_VERSION } from '../data/catalog';
 import type { PageKey } from '../types';
 
@@ -63,6 +64,8 @@ interface SidebarProps {
 }
 
 export function Sidebar({ page, open, onClose, onNavigate }: SidebarProps) {
+  const { engineStatus } = useWorkspace();
+  const engineReady = Boolean(engineStatus?.available);
   const handleNavigate = (nextPage: PageKey) => {
     onNavigate(nextPage);
     onClose();
@@ -117,13 +120,15 @@ export function Sidebar({ page, open, onClose, onNavigate }: SidebarProps) {
         <div className="sidebar-footer">
           <button className="engine-card" onClick={() => handleNavigate('models')}>
             <span className="engine-card-top">
-              <span className="status-dot is-amber" />
-              <span>Engine not connected</span>
+              <span className={`status-dot ${engineReady ? 'is-lime' : 'is-amber'}`} />
+              <span>{engineReady ? 'CUDA engine ready' : 'Engine not connected'}</span>
               <ChevronRight size={14} />
             </span>
-            <span className="engine-card-copy">Local workspace · v{APP_VERSION}</span>
+            <span className="engine-card-copy">
+              {engineReady && engineStatus?.gpuName ? engineStatus.gpuName : 'Local workspace'} · v{APP_VERSION}
+            </span>
             <span className="engine-meter" aria-hidden="true">
-              <span />
+              <span style={{ width: engineReady ? '100%' : '34%' }} />
             </span>
           </button>
           <p className="sidebar-fineprint">Local-first by design. No account needed.</p>

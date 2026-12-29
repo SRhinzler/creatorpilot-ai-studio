@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   AudioLines,
@@ -9,12 +9,15 @@ import {
   CircleSlash2,
   Clapperboard,
   Cpu,
+  Download,
   Expand,
   ExternalLink,
   FileBox,
   HardDrive,
+  HardDriveDownload,
   Image as ImageIcon,
   Info,
+  LoaderCircle,
   MemoryStick,
   Plus,
   RefreshCw,
@@ -22,12 +25,21 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  X,
   XCircle,
   type LucideIcon,
 } from 'lucide-react';
 import { ImportModelModal } from '../components/ImportModelModal';
 import { useWorkspace } from '../context/WorkspaceContext';
+import { MODEL_CATALOG } from '../data/catalog';
 import { detectHardware, formatGb, type HardwareSnapshot } from '../lib/hardware';
+import {
+  downloadedModelRecord,
+  getDesktop,
+  type DesktopCatalog,
+  type DesktopModelInfo,
+  type ModelDownloadEvent,
+} from '../lib/desktop';
 import type { HashStatus, ModelRecord, ReviewAnswer } from '../types';
 
 type Filter = 'all' | 'verified' | 'not-installed';
@@ -52,7 +64,7 @@ const REVIEW_LABEL: Record<ReviewAnswer, string> = {
   review: 'Review',
 };
 
-function formatDate(iso?: string): string {
+function formatDate(iso?: string | null): string {
   if (!iso) return '—';
   return new Date(iso).toLocaleString(undefined, {
     month: 'short',
@@ -65,7 +77,15 @@ function formatDate(iso?: string): string {
 function formatBytes(bytes: number): string {
   if (bytes < 1000) return `${bytes} B`;
   if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(1)} KB`;
-  return `${(bytes / 1_000_000).toFixed(2)} MB`;
+  if (bytes < 1_000_000_000) return `${(bytes / 1_000_000).toFixed(2)} MB`;
+  return `${(bytes / 1_000_000_000).toFixed(2)} GB`;
+}
+
+function formatEta(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return '';
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  return `${(seconds / 3600).toFixed(1)} h`;
 }
 
 function licenseTone(model: ModelRecord): string {
@@ -84,12 +104,18 @@ export function Models() {
   const {
     data,
     activeModel,
+    engineStatus,
+    engineChecking,
+    refreshEngine,
     activateModel,
     deactivateModel,
     removeModel,
+    importModel,
+    registerDownloadedModel,
     notify,
   } = useWorkspace();
 
+  const desktop = useMemo(() => getDesktop(), []);
   const [importOpen, setImportOpen] = useState(false);
   const [hardware, setHardware] = useState<HardwareSnapshot | null>(null);
   const [hardwareLoading, setHardwareLoading] = useState(true);
@@ -97,6 +123,11 @@ export function Models() {
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [desktopCatalog, setDesktopCatalog] = useState<DesktopCatalog | null>(null);
+  const [downloads, setDownloads] = useState<Record<string, ModelDownloadEvent | undefined>>({});
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
+  const desktopInfoRef = useRef<DesktopModelInfo[]>([]);
+  desktopInfoRef.current = desktopCatalog?.models ?? [];
 
   const loadHardware = async () => {
     setHardwareLoading(true);
@@ -108,9 +139,71 @@ export function Models() {
     }
   };
 
+  const refreshDesktopModels = useCallback(async () => {
+    if (!desktop) return;
+    try {
+      setDesktopCatalog(await desktop.models.catalog());
+    } catch {
+      // Keep the last known state if the catalog cannot be read.
+    }
+  }, [desktop]);
+
   useEffect(() => {
     void loadHardware();
-  }, []);
+    void refreshDesktopModels();
+  }, [refreshDesktopModels]);
+
+  const registerInstalled = useCallback(
+    (info: DesktopModelInfo, options?: { silent?: boolean }) => {
+      const base =
+        MODEL_CATALOG.find((item) => item.id === info.id) ??
+        data.models.find((item) => item.id === info.id);
+      if (!base) return;
+      registerDownloadedModel(downloadedModelRecord(base, info));
+      if (!options?.silent) {
+        notify(`${info.name} downloaded. Every file passed its SHA-256 check. Activate it when you are ready.`, 'success');
+      }
+    },
+    [data.models, notify, registerDownloadedModel],
+  );
+
+  useEffect(() => {
+    if (!desktop) return;
+    return desktop.models.onEvent((event) => {
+      if (event.type === 'progress' || event.type === 'started' || event.type === 'verifying' || event.type === 'file-complete') {
+        setDownloads((prev) => ({ ...prev, [event.modelId]: { ...prev[event.modelId], ...event } }));
+        return;
+      }
+      if (event.type === 'done') {
+        setDownloads((prev) => {
+          const next = { ...prev };
+          delete next[event.modelId];
+          return next;
+        });
+        void refreshDesktopModels();
+        if (event.installed) registerInstalled(event.installed);
+        return;
+      }
+      if (event.type === 'cancelled') {
+        setDownloads((prev) => {
+          const next = { ...prev };
+          delete next[event.modelId];
+          return next;
+        });
+        void refreshDesktopModels();
+        notify('Download cancelled. Partial files were kept, so Install resumes where it stopped.', 'info');
+        return;
+      }
+      if (event.type === 'error') {
+        setDownloads((prev) => ({
+          ...prev,
+          [event.modelId]: { ...prev[event.modelId], type: 'error', modelId: event.modelId, message: event.message },
+        }));
+        void refreshDesktopModels();
+        notify(event.message || 'The download failed.', 'error');
+      }
+    });
+  }, [desktop, notify, refreshDesktopModels, registerInstalled]);
 
   const counts = useMemo(() => {
     return {
@@ -135,9 +228,13 @@ export function Models() {
 
   const handleActivate = (model: ModelRecord) => {
     if (activateModel(model.id)) {
-      notify(`${model.name} is active. Jobs still need the desktop engine to run.`, 'success');
+      if (engineStatus?.available) {
+        notify(`${model.name} is active. Jobs can now run on the local CUDA engine.`, 'success');
+      } else {
+        notify(`${model.name} is active. Image generation still needs the local CUDA engine.`, 'success');
+      }
     } else {
-      notify('Only a pack with verified files can be activated.', 'error');
+      notify('Only a model with verified files can be activated.', 'error');
     }
   };
 
@@ -146,9 +243,87 @@ export function Models() {
     notify(`${model.name} deactivated.`, 'info');
   };
 
-  const handleRemove = (model: ModelRecord) => {
+  const handleInstall = async (model: ModelRecord) => {
+    if (!desktop) return;
+    setDownloads((prev) => ({
+      ...prev,
+      [model.id]: { type: 'started', modelId: model.id, percent: 0, overallBytes: 0 },
+    }));
+    const result = await desktop.models.download(model.id);
+    if (!result.ok) {
+      setDownloads((prev) => {
+        const next = { ...prev };
+        delete next[model.id];
+        return next;
+      });
+      notify(result.message || 'The download could not start.', 'error');
+    }
+  };
+
+  const handleCancelDownload = async (model: ModelRecord) => {
+    if (!desktop) return;
+    await desktop.models.cancelDownload(model.id);
+  };
+
+  const handleVerifyFiles = async (model: ModelRecord) => {
+    if (!desktop) return;
+    setVerifyingId(model.id);
+    try {
+      const result = await desktop.models.verify(model.id);
+      void refreshDesktopModels();
+      if (result.ok) {
+        const info = desktopInfoRef.current.find((item) => item.id === model.id);
+        if (info) registerInstalled(info, { silent: true });
+        notify(`${model.name}: every file on disk matches its SHA-256 checksum.`, 'success');
+      } else {
+        const missing = result.problems.filter((item) => item.reason === 'missing').length;
+        const hashStatus: HashStatus = missing > 0 ? 'incomplete' : 'mismatch';
+        importModel({
+          ...model,
+          hashStatus,
+          files: model.files?.map((file) => {
+            const problem = result.problems.find((item) => item.path === file.path);
+            return problem
+              ? { ...file, sha256Verified: false, state: 'missing' as const }
+              : { ...file, sha256Verified: true, state: 'verified' as const };
+          }),
+        });
+        notify(
+          `${model.name} failed the disk check (${result.problems.length} ${result.problems.length === 1 ? 'file' : 'files'}). It cannot be activated until you click Repair.`,
+          'error',
+        );
+      }
+    } finally {
+      setVerifyingId(null);
+    }
+  };
+
+  const handleRemove = async (model: ModelRecord) => {
     if (confirmRemoveId !== model.id) {
       setConfirmRemoveId(model.id);
+      return;
+    }
+    const desktopInfo = desktopCatalog?.models.find((item) => item.id === model.id);
+    if (desktop && desktopInfo) {
+      if (downloads[model.id] && downloads[model.id]?.type !== 'error') {
+        await desktop.models.cancelDownload(model.id);
+      }
+      const result = await desktop.models.remove(model.id);
+      if (!result.ok) {
+        notify(result.message || 'The model folder could not be removed.', 'error');
+        setConfirmRemoveId(null);
+        return;
+      }
+      setDownloads((prev) => {
+        const next = { ...prev };
+        delete next[model.id];
+        return next;
+      });
+      void refreshDesktopModels();
+      removeModel(model.id);
+      setConfirmRemoveId(null);
+      if (expandedId === model.id) setExpandedId(null);
+      notify(`${model.name} removed from the registry and from the model library folder.`, 'info');
       return;
     }
     removeModel(model.id);
@@ -165,6 +340,8 @@ export function Models() {
       ? Math.min(100, Math.max(1, (hardware.storageUsedGb / hardware.storageQuotaGb) * 100))
       : null;
 
+  const engineReady = Boolean(engineStatus?.available);
+
   return (
     <div className="page models-page">
       <section className="page-intro models-intro">
@@ -174,8 +351,8 @@ export function Models() {
             Your models. <span className="serif-accent">Your machine.</span>
           </h1>
           <p className="page-lede">
-            Inspect local capability, verify offline model packs by checksum and choose which model is active.
-            No model weights ship with this preview.
+            Inspect local capability, install models with SHA-256 checks, verify offline model packs and
+            choose which model is active.
           </p>
         </div>
         <button className="button button-primary" onClick={() => setImportOpen(true)}>
@@ -188,10 +365,17 @@ export function Models() {
         <div className="section-heading compact-heading">
           <div>
             <p className="eyebrow">Capability check</p>
-            <h2 id="hardware-heading">This device, as the browser reports it</h2>
+            <h2 id="hardware-heading">This device, as the app reports it</h2>
           </div>
-          <button className="text-button" onClick={() => void loadHardware()} disabled={hardwareLoading}>
-            <RefreshCw size={14} className={hardwareLoading ? 'spin' : ''} /> Refresh check
+          <button
+            className="text-button"
+            onClick={() => {
+              void loadHardware();
+              void refreshEngine();
+            }}
+            disabled={hardwareLoading || engineChecking}
+          >
+            <RefreshCw size={14} className={hardwareLoading || engineChecking ? 'spin' : ''} /> Refresh check
           </button>
         </div>
 
@@ -203,10 +387,16 @@ export function Models() {
               </span>
               <span className="hardware-kicker">Graphics</span>
             </div>
-            <h3 className="hardware-gpu" title={hardware?.gpu}>
-              {hardware ? hardware.gpu : 'Checking graphics…'}
+            <h3 className="hardware-gpu" title={engineStatus?.gpuName ?? hardware?.gpu}>
+              {engineStatus?.gpuName ?? (hardware ? hardware.gpu : 'Checking graphics…')}
             </h3>
-            <p>{hardware?.gpuSource === 'webgl' ? 'Reported by WebGL' : 'Not exposed by this browser'}</p>
+            <p>
+              {engineStatus?.gpuName
+                ? `Reported by the CUDA engine${engineStatus.vramGb ? ` · ${engineStatus.vramGb} GB VRAM` : ''}`
+                : hardware?.gpuSource === 'webgl'
+                  ? 'Reported by WebGL'
+                  : 'Not exposed by this browser'}
+            </p>
           </article>
 
           <article className="hardware-card panel">
@@ -242,13 +432,22 @@ export function Models() {
 
           <article className="hardware-card panel hardware-engine-card">
             <div className="hardware-card-top">
-              <span className="hardware-icon is-amber">
+              <span className={`hardware-icon ${engineReady ? 'is-lime' : 'is-amber'}`}>
                 <Box size={18} />
               </span>
               <span className="hardware-kicker">Inference engine</span>
             </div>
-            <h3>Not connected</h3>
-            <p>Preview build. CUDA, exact VRAM and local disk checks run in the desktop engine.</p>
+            <h3>{engineChecking ? 'Checking…' : engineReady ? 'CUDA ready' : 'Not available'}</h3>
+            {engineReady ? (
+              <p>
+                PyTorch {engineStatus?.torch ?? '—'}
+                {engineStatus?.cudaVersion ? ` · CUDA ${engineStatus.cudaVersion}` : ''} · Python {engineStatus?.pythonVersion ?? '—'}
+              </p>
+            ) : (
+              <p className="engine-status-detail">
+                {engineStatusText(desktop, engineChecking, engineStatus?.error)}
+              </p>
+            )}
           </article>
         </div>
       </section>
@@ -330,6 +529,12 @@ export function Models() {
               const expanded = expandedId === model.id;
               const installed = model.hashStatus !== 'not-present';
               const confirming = confirmRemoveId === model.id;
+              const desktopInfo = desktopCatalog?.models.find((item) => item.id === model.id) ?? null;
+              const download = downloads[model.id] ?? null;
+              const downloading = Boolean(download && download.type !== 'error');
+              const canInstall = Boolean(desktop && desktopInfo);
+              const missingOnDisk = Boolean(desktopInfo && !desktopInfo.installed);
+              const verifying = verifyingId === model.id;
 
               return (
                 <Fragment key={model.id}>
@@ -349,7 +554,14 @@ export function Models() {
                           <ChevronDown size={15} className={expanded ? 'rotate-180' : ''} />
                         </button>
                         <span>
-                          {model.family} · v{model.version} · {model.builtin ? 'Catalogue candidate' : 'Imported pack'}
+                          {model.family} · v{model.version} ·{' '}
+                          {downloads[model.id] && downloading
+                            ? `Downloading… ${Math.round(download?.percent ?? 0)}%`
+                            : model.installSource === 'download'
+                              ? 'Installed from Hugging Face'
+                              : model.builtin
+                                ? 'Catalogue candidate'
+                                : 'Imported pack'}
                         </span>
                       </div>
                     </div>
@@ -378,7 +590,26 @@ export function Models() {
                     </div>
 
                     <div className="model-action-cell">
-                      {model.active ? (
+                      {downloading ? (
+                        <>
+                          <span className="download-percent">{Math.round(download?.percent ?? 0)}%</span>
+                          <button
+                            className="button button-dark button-small"
+                            onClick={() => void handleCancelDownload(model)}
+                            title="Stop the download. Finished bytes are kept for resume."
+                          >
+                            <X size={14} /> Cancel
+                          </button>
+                        </>
+                      ) : canInstall && missingOnDisk ? (
+                        <button
+                          className="button button-primary button-small"
+                          onClick={() => void handleInstall(model)}
+                          title={`Download ${formatBytes(desktopInfo?.totalBytes ?? 0)} from Hugging Face and check every SHA-256 checksum.`}
+                        >
+                          <Download size={14} /> {desktopInfo?.state === 'incomplete' ? 'Repair' : 'Install'}
+                        </button>
+                      ) : model.active ? (
                         <button className="button button-dark button-small" onClick={() => handleDeactivate(model)}>
                           Deactivate
                         </button>
@@ -390,19 +621,25 @@ export function Models() {
                           title={
                             model.hashStatus === 'verified'
                               ? 'Set this verified model as active'
-                              : 'Import and verify a pack before activation'
+                              : canInstall
+                                ? 'Install this model first'
+                                : 'Import and verify a pack before activation'
                           }
                         >
                           Activate
                         </button>
                       )}
-                      {installed && (
+                      {installed && !downloading && (
                         <button
                           className={`icon-button icon-button-small ${confirming ? 'is-confirming' : ''}`}
-                          onClick={() => handleRemove(model)}
+                          onClick={() => void handleRemove(model)}
                           onBlur={() => setConfirmRemoveId((current) => (current === model.id ? null : current))}
-                          aria-label={confirming ? `Confirm removal of ${model.name}` : `Remove ${model.name} pack`}
-                          title={confirming ? 'Click again to remove' : 'Remove pack'}
+                          aria-label={
+                            confirming
+                              ? `Confirm removal of ${model.name}${desktopInfo ? ' and its files' : ' pack'}`
+                              : `Remove ${model.name}${desktopInfo ? ' and its files' : ' pack'}`
+                          }
+                          title={confirming ? 'Click again to remove' : desktopInfo ? 'Remove model and files' : 'Remove pack'}
                         >
                           {confirming ? <span className="confirm-text">Sure?</span> : <Trash2 size={15} />}
                         </button>
@@ -469,9 +706,85 @@ export function Models() {
                         </div>
                       </div>
 
+                      {download && downloading && desktopInfo && (
+                        <div className="download-progress" role="status" aria-live="polite">
+                          <div className="download-progress-head">
+                            <span>
+                              <LoaderCircle size={13} className="spin" />{' '}
+                              {download.type === 'verifying'
+                                ? `Verifying SHA-256 · ${download.file ?? ''}`
+                                : `Downloading ${download.file ?? 'model files'}`}
+                            </span>
+                            <strong>{Math.round(download.percent ?? 0)}%</strong>
+                          </div>
+                          <div className="download-bar" aria-hidden="true">
+                            <span style={{ width: `${download.percent ?? 0}%` }} />
+                          </div>
+                          <p>
+                            {formatBytes(download.overallBytes ?? 0)} of {formatBytes(download.overallTotal ?? desktopInfo.totalBytes)}
+                            {download.type !== 'verifying' && download.bytesPerSecond
+                              ? ` · ${formatBytes(download.bytesPerSecond)}/s`
+                              : ''}
+                            {download.etaSeconds !== null && download.etaSeconds !== undefined
+                              ? ` · about ${formatEta(download.etaSeconds)} left`
+                              : ''}
+                            {download.file ? ` · File ${download.fileIndex ?? '?'} of ${download.fileCount ?? '?'}` : ''}
+                          </p>
+                        </div>
+                      )}
+
+                      {download?.type === 'error' && download.message && (
+                        <div className="form-callout is-error download-error" role="alert">
+                          <AlertTriangle size={17} />
+                          <div>
+                            <strong>Download failed</strong>
+                            <p>{download.message}</p>
+                          </div>
+                        </div>
+                      )}
+
+                      {canInstall && missingOnDisk && desktopInfo && (
+                        <div className="detail-download">
+                          <HardDriveDownload size={17} />
+                          <div>
+                            <p>
+                              {desktopInfo.state === 'incomplete'
+                                ? 'Part of this model is already in the model library. Install resumes from the saved bytes and checks every file again.'
+                                : `Install downloads ${formatBytes(desktopInfo.totalBytes)} from ${desktopInfo.repo ?? model.source} (Hugging Face) into your local model library. Each file is checked against its SHA-256 checksum before it is kept.`}
+                            </p>
+                            <span>
+                              Model library:{' '}
+                              <code>{desktopCatalog?.modelsDir ?? desktopInfo.path}</code>
+                            </span>
+                          </div>
+                        </div>
+                      )}
+
+                      {!canInstall && !desktop && !installed && (
+                        <div className="detail-no-files">
+                          <FileBox size={17} />
+                          <p>
+                            Automatic model download is available in the Windows desktop app. Here you can
+                            import an offline pack with the same model ID to verify and attach files.
+                          </p>
+                        </div>
+                      )}
+
                       {model.files && model.files.length > 0 && (
                         <div className="detail-files">
-                          <p className="control-label">Manifest files</p>
+                          <div className="detail-files-head">
+                            <p className="control-label">Manifest files</p>
+                            {desktopInfo?.installed && desktop && (
+                              <button
+                                className="text-button"
+                                onClick={() => void handleVerifyFiles(model)}
+                                disabled={verifying || downloading}
+                              >
+                                <ShieldCheck size={13} className={verifying ? 'spin' : ''} />
+                                {verifying ? 'Hashing files…' : 'Verify files on disk'}
+                              </button>
+                            )}
+                          </div>
                           <ul>
                             {model.files.map((file) => (
                               <li key={file.path}>
@@ -497,7 +810,7 @@ export function Models() {
                         </div>
                       )}
 
-                      {!model.files && (
+                      {!model.files && !missingOnDisk && !downloading && (
                         <div className="detail-no-files">
                           <FileBox size={17} />
                           <p>
@@ -522,40 +835,46 @@ export function Models() {
 
       <section className="import-flow-section panel">
         <div className="import-flow-copy">
-          <p className="eyebrow">Offline provisioning</p>
-          <h2>Bring a model across. Keep it yours.</h2>
+          <p className="eyebrow">Model library</p>
+          <h2>Install on request. Or bring your own.</h2>
           <p>
-            Model weights are large and carry their own licences. They stay separate from the app. Build a
-            pack on a connected machine, move it on removable storage and verify it here.
+            On Windows, SDXL Base 1.0 downloads from Hugging Face when you click Install. Every file is
+            hashed while it downloads and only kept if the checksum matches. Offline packs still work on
+            every platform. No model is downloaded without your click.
           </p>
+          {desktop && desktopCatalog && (
+            <p className="models-dir-line">
+              <HardDrive size={14} /> Model library folder: <code>{desktopCatalog.modelsDir}</code>
+            </p>
+          )}
         </div>
         <ol className="import-steps">
           <li>
             <span>01</span>
             <div>
-              <strong>Get the files from an authorised source</strong>
-              <p>Read the model card, weight licence, tokenizer and VAE terms.</p>
+              <strong>Install a catalogue model</strong>
+              <p>Windows desktop: click Install. Files go to the model library, never into the app folder.</p>
             </div>
           </li>
           <li>
             <span>02</span>
             <div>
-              <strong>Create manifest.json</strong>
-              <p>List each relative path, byte size and SHA-256 checksum.</p>
+              <strong>Or import an offline pack</strong>
+              <p>List each relative path, byte size and SHA-256 checksum in manifest.json.</p>
             </div>
           </li>
           <li>
             <span>03</span>
             <div>
-              <strong>Import and verify offline</strong>
-              <p>Move the pack on local storage. Import it with the network disabled.</p>
+              <strong>Verify on disk</strong>
+              <p>Every file is checked again before activation. A bad file blocks activation.</p>
             </div>
           </li>
           <li>
             <span>04</span>
             <div>
-              <strong>Activate, then run a smoke test</strong>
-              <p>The desktop engine checks VRAM, RAM, disk and runtime before load.</p>
+              <strong>Activate and generate</strong>
+              <p>The CUDA worker checks VRAM, loads the weights and writes a PNG to the project.</p>
             </div>
           </li>
         </ol>
@@ -564,4 +883,14 @@ export function Models() {
       <ImportModelModal open={importOpen} onClose={() => setImportOpen(false)} />
     </div>
   );
+}
+
+function engineStatusText(
+  desktop: ReturnType<typeof getDesktop>,
+  checking: boolean,
+  error: string | null | undefined,
+): string {
+  if (checking) return 'Checking Python, PyTorch and CUDA…';
+  if (!desktop) return 'Image generation needs the Windows desktop app. This build cannot run a CUDA engine.';
+  return error || 'The local CUDA engine is not available.';
 }

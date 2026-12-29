@@ -30,7 +30,11 @@ async function download(url, file) {
 }
 
 function copyDir(source, target) {
-  fs.cpSync(source, target, { recursive: true, dereference: true });
+  fs.cpSync(source, target, {
+    recursive: true,
+    dereference: true,
+    filter: (item) => !item.includes('__pycache__') && !item.endsWith('.pyc'),
+  });
 }
 
 function patchExecutable(exePath) {
@@ -98,6 +102,8 @@ async function main() {
   await fsp.mkdir(appDir, { recursive: true });
   copyDir(path.join(root, 'dist'), path.join(appDir, 'dist'));
   copyDir(path.join(root, 'electron'), path.join(appDir, 'electron'));
+  // Python worker and its setup files. Python and PyTorch are installed on the machine separately.
+  copyDir(path.join(root, 'engine'), path.join(appDir, 'engine'));
   await fsp.mkdir(path.join(appDir, 'build'), { recursive: true });
   fs.copyFileSync(path.join(root, 'build', 'icon.png'), path.join(appDir, 'build', 'icon.png'));
   await fsp.writeFile(

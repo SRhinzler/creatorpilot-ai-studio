@@ -1,198 +1,132 @@
 # CreatorPilot AI Studio
 
-A local-first creative workspace. This repository is the **v0.2 Image Engine and Model Manager preview** from the CreatorPilot AI Studio development plan.
+A local-first creative workspace. Version **0.3.0** adds the first desktop engine slice on Windows: real model download with SHA-256 checks and local image generation through a PyTorch CUDA worker.
 
-It is packaged as a **Windows desktop app** (Electron) and an **Android app** (Capacitor WebView), and it also runs as a normal web app. The workspace, sample projects, image import, job history and verified model packs work without an account or a network connection. Real AI inference is not part of this milestone build.
+It is packaged as a **Windows desktop app** (Electron + a local Python engine) and an **Android app** (Capacitor WebView), and it also runs as a normal web app. The workspace, projects, job history and model registry work everywhere. The CUDA engine and automatic model download run only in the Windows desktop app. There is no account, no cloud inference and no telemetry.
 
-**Downloads:** [Latest release](https://github.com/SRhinzler/creatorpilot-ai-studio/releases/latest)
-
----
-
-## 1. Install the release
-
-| Platform | File | Size | Notes |
-| --- | --- | --- | --- |
-| Windows 10/11 (x64) | `CreatorPilot-AI-Studio-0.2.0-win-x64-setup.exe` | about 107 MB | Per-user installer. No admin rights needed. Unsigned. |
-| Windows 10/11 (x64) | `CreatorPilot-AI-Studio-0.2.0-win-x64.zip` | about 149 MB | Portable folder. Unzip, then run the `.exe` inside. |
-| Android 8.0+ | `CreatorPilot-AI-Studio-0.2.0-android.apk` | about 7.4 MB | Sideload with a preview signing key. No Play Store build. |
-
-SHA-256 checksums are in `SHA256SUMS.txt` on the release page.
-
-### Windows — installer
-
-1. Open the [release page](https://github.com/SRhinzler/creatorpilot-ai-studio/releases/latest) and download `CreatorPilot-AI-Studio-0.2.0-win-x64-setup.exe`.
-2. Run the file. This build is not code-signed, so Windows SmartScreen may show a warning. Choose **More info → Run anyway** only if you trust the file and its checksum.
-3. Choose an install folder, or keep the default `%LOCALAPPDATA%\Programs\CreatorPilot AI Studio`.
-4. Setup adds desktop and Start menu shortcuts. Leave **Launch CreatorPilot AI Studio** checked to open the app.
-5. To remove it, use **Settings → Apps → Installed apps**, or the **Uninstall CreatorPilot AI Studio** shortcut in the Start menu folder.
-
-### Windows — portable ZIP
-
-1. Download `CreatorPilot-AI-Studio-0.2.0-win-x64.zip`.
-2. Unzip the whole folder. Keep all files together; the `.exe` needs the `resources`, `locales` and DLL files next to it.
-3. Run `CreatorPilot AI Studio.exe`.
-4. Remove the folder to remove the app. Workspace data is stored separately in the app data folder.
-
-### Android
-
-1. Download `CreatorPilot-AI-Studio-0.2.0-android.apk` on the phone, or copy it to the phone.
-2. Open the file. If Android blocks it, allow **Install unknown apps** for the browser or file manager you used, then return and install.
-3. Open **CreatorPilot AI Studio** from the app drawer.
-4. Requirements: Android 8.0 (API 26) or newer.
-
-The APK is signed for preview distribution with a one-off key that is not stored in this repository. If another build of this app is already installed with a different key, uninstall it first. Your local workspace is removed when you uninstall.
-
-### First steps in the app
-
-1. **Overview** — open a sample project or create a new project from a template.
-2. **Image Studio** — edit the prompt and settings, import a reference image, set a cover or choose **Generate image**. The job moves `queued → validating → blocked` because the local inference engine is not connected. This is expected and is not a failure.
-3. **Models → Import model pack** — download the test pack, unzip it, select `manifest.json` and `config.json`, then **Verify pack** and **Register model**. A verified pack can be activated; it still cannot produce images without the desktop engine.
-4. **Settings** — export the workspace as JSON, clear jobs or reset the workspace.
-
-### Where local data is stored
-
-- **Browser:** `localStorage` key `creatorpilot.workspace.v1`.
-- **Windows:** Electron's Chromium profile for this app (`%APPDATA%\CreatorPilot AI Studio`).
-- **Android:** the app's WebView storage. Data stays on the device and is removed on uninstall or with **Reset workspace**.
-
-Nothing is uploaded. No account, analytics, cloud inference or auto-update service is included.
+**Published build:** GitHub release `v0.3.0` has the Windows installer and portable ZIP (engine preview). Models are not bundled: install SDXL Base 1.0 from **Models** in the app (section 3). The Android APK on the release page is still the `v0.2.0` build and has no engine.
 
 ---
 
-## 2. What works in this version
+## 1. What you need for local image generation
 
-- **Overview** — sample projects, project search and filters, template starts, new projects and project deletion.
-- **Image Studio** — prompt, negative prompt, style direction, aspect ratio, quality, steps, guidance, seed, batch count and VRAM estimates.
-- **Job queue** — explicit state history (`queued → validating → blocked`), retry, cancel for active states, remove, clear finished and a blocked message that names the missing engine. A job never reports `completed` without a validated output file.
-- **Project assets** — import PNG, JPEG or WebP files, preview them, set a cover and remove local imports. Limits: 1.4 MB per image and 3 MB per project.
-- **Model Manager** — browser capability hints, catalogue candidates, manifest schema checks, safe-path checks, SHA-256 verification, mismatch/incomplete states, activation and removal.
-- **Settings** — auto-open jobs preference, workspace export, job history clearing, reset, privacy notes and build status.
-- **Module blueprints** — the remaining studios show planned scope and the entry gate from the development plan. They do not simulate generation.
+| Item | Requirement |
+| --- | --- |
+| OS | Windows 10/11 (x64) |
+| GPU | NVIDIA GPU with a current driver. SDXL needs about 8 GB VRAM; below 12 GB the worker keeps only the active sub-model on the GPU (CPU offload). |
+| Python | Python 3.11 or 3.12 (64-bit) from python.org, with `Add python.exe to PATH` ticked. |
+| Disk | About 8 GB free for SDXL Base 1.0. The model is stored in the app data folder, not in the install folder. |
+| Network | Only for the model download. After the install, generation works offline. |
 
-### What is not in this version
+The app itself does not bundle Python, PyTorch or model weights. `engine\setup-windows.ps1` installs the Python packages once.
 
-- No local AI inference, CUDA worker, PyTorch runtime or real image generation.
-- No exact GPU, VRAM, system RAM or free disk check. The app shows only what the browser/WebView exposes.
-- No persistent weight storage. Pack verification reads the selected files, then stores metadata only.
-- No video, voice, audio, timeline or MP4 export.
-- No Windows code signing, Play Store signing, auto-update or cloud sync.
+## 2. Install the Windows app and the engine
 
-The interface labels these limits. Sample artwork is bundled for layout preview and is marked **Curated sample**, not AI output.
+### From the built installer or portable ZIP
 
----
+1. Run `CreatorPilot-AI-Studio-0.3.0-win-x64-setup.exe` (per-user install, no admin rights) or unzip `CreatorPilot-AI-Studio-0.3.0-win-x64.zip` and run `CreatorPilot AI Studio.exe`.
+   The build is not code-signed, so Windows SmartScreen may warn. Choose **More info → Run anyway** only if you trust the file.
+2. Open PowerShell and run the engine setup once:
 
-## 3. Run from source
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\CreatorPilot AI Studio\engine\setup-windows.ps1"
+   ```
 
-Requirements: **Node.js 24 or newer** and npm.
+   For the portable ZIP, use the `engine\setup-windows.ps1` inside the unzipped folder instead.
+   This installs PyTorch with CUDA (`https://download.pytorch.org/whl/cu128`), `diffusers`, `transformers`, `accelerate`, `safetensors` and `Pillow`, then runs the engine self-check.
+3. Start the app. The sidebar shows **CUDA engine ready** with your GPU name when the engine check passes. If it does not, the sidebar and **Settings → Inference engine** show the exact reason.
 
-```bash
-npm ci
-npm run dev
-```
+If you use a different Python command, set `CP_PYTHON` to its full path before starting the app. The setup script accepts `-Python` and `-CudaIndex` parameters.
 
-Open `http://localhost:3000`.
+## 3. Install a model and generate an image
 
-Production web build:
+1. Open **Models** and expand **SDXL Base 1.0**. Click **Install**.
+   - The app downloads 18 files (6.94 GB) from `stabilityai/stable-diffusion-xl-base-1.0` on Hugging Face into `%APPDATA%\CreatorPilot AI Studio\models\sdxl-base-1.0`.
+   - Each file is streamed to a `.part` file, hashed while it downloads, and renamed only when its byte size and SHA-256 digest match the catalogue. A mismatch deletes the file and stops the install.
+   - The panel shows bytes, percentage, speed, time left and the current file. **Cancel** stops the download; the saved bytes stay and **Install** resumes from them.
+   - Free disk space is checked before the download starts. Nothing is downloaded without your click.
+2. When the install finishes, the model shows **Verified** and **Activate** becomes enabled. Click **Activate**.
+   - **Verify files on disk** re-hashes every installed file. A changed or missing file blocks activation until you click **Repair**.
+   - The trash button removes the model from the registry and deletes its files.
+3. Open **Image Studio**, write a prompt, choose style, aspect ratio, quality, steps, guidance, seed and batch, then click **Generate image**.
+   - The job moves through `queued → validating → preparing → loading_model → running → postprocessing → completed` (or `failed` / `cancelled` with the exact reason). Activity shows the full state history and live progress.
+   - The first job loads SDXL onto the GPU, which can take up to a minute. Later jobs reuse the loaded model and start faster.
+   - On completion the PNG is written to `%APPDATA%\CreatorPilot AI Studio\outputs\`, checked in the main process (real PNG signature, inside the output folder) and added to the project as **Generated locally**. The project cover switches to it.
+   - **Cancel** asks the worker to stop at the next step; if it does not answer in 20 seconds the worker process is stopped. A crashed worker fails the job with its exit code and is restarted for the next job.
 
-```bash
-npm run build
-npm run preview
-```
+Model licence: CreativeML OpenRAIL++-M (use-based restrictions apply). Read the licence before redistribution. The model catalogue with file sizes and SHA-256 digests is in `electron/model-catalog.cjs`; digests come from the official Hugging Face LFS objects or were computed from the downloaded files.
 
-Type check only:
+### Where data is stored
 
-```bash
-npm run typecheck
-```
+| Data | Windows | Browser / Android |
+| --- | --- | --- |
+| Workspace (projects, jobs, registry) | Chromium profile `%APPDATA%\CreatorPilot AI Studio` (localStorage key `creatorpilot.workspace.v1`) | localStorage key `creatorpilot.workspace.v1` |
+| Model files | `%APPDATA%\CreatorPilot AI Studio\models\<model-id>\` with `creatorpilot-model.json` | Not stored (offline pack metadata only) |
+| Generated PNGs | `%APPDATA%\CreatorPilot AI Studio\outputs\` | Not available |
 
-The Vite build uses relative paths (`base: './'`), so the same `dist/` works on a web server, from Electron (`file://`) and inside Capacitor.
+Nothing is uploaded. Prompts, seeds and images stay on the device.
 
----
+## 4. What works in this version
 
-## 4. Build the Windows packages
+- **Model install (Windows desktop)** — SDXL Base 1.0 download from Hugging Face, per-file SHA-256 check, resume, cancel, disk-space check, verify on disk, remove.
+- **Local image generation (Windows desktop)** — SDXL Base 1.0 through `engine/worker.py` (diffusers, PyTorch CUDA, fp16, CPU offload below 12 GB VRAM, VAE tiling, attention slicing). Negative prompt, style, aspect ratio, quality presets, steps, guidance, seed and batch (1, 2, 4).
+- **Job queue** — explicit states, live step progress, cancel, retry, honest blocked and failed states. A job only reports `completed` after the output PNG is validated.
+- **Model Manager** — capability check (GPU and VRAM from the engine once available), catalogue, offline pack import with manifest checks, SHA-256 verification, activation and removal.
+- **Overview, Image Studio, Settings, project assets, module blueprints** — as in v0.2.0.
 
-The packaging scripts run on Linux, macOS or Windows. They use only the official Electron runtime and pure JavaScript tools; Wine is not needed.
+### Not in this version
+
+- No automatic download or engine adapter for the other catalogue entries (LTX-Video, Real-ESRGAN, Piper). They still need an offline pack, and the engine has no adapter for them yet.
+- No automatic download or CUDA engine on Android or in the web build. Those builds keep the honest blocked state.
+- No persistent pack weight storage for offline packs (metadata only); installed models keep their files in the model library.
+- No video, voice, audio, timeline or MP4 export. No code signing, auto-update or cloud sync.
+
+## 5. Build the Windows packages
+
+The packaging scripts run on Linux, macOS or Windows and use the official Electron runtime and pure JavaScript tools; Wine is not needed.
 
 ```bash
 npm ci
 npm run package:win
 ```
 
-`npm run package:win` does three things:
+`npm run package:win` runs `npm run icons`, `npm run build`, downloads `electron-v45.8.2-win32-x64.zip` (cached in `build-cache/`), brands the EXE, and writes `release/CreatorPilot-AI-Studio-0.3.0-win-x64.zip`. The app folder includes `dist/`, `electron/` (main, preload, model downloader, engine service) and `engine/` (Python worker, requirements, setup script).
 
-1. Runs `npm run icons` to draw `build/icon.png`, `build/icon.ico` and the Android launcher/splash images.
-2. Runs `npm run build` to make `dist/`.
-3. Downloads `electron-v45.8.2-win32-x64.zip` from the official Electron GitHub release (cached in `build-cache/`), extracts it, replaces the app icon and version strings in `CreatorPilot AI Studio.exe`, adds `resources/app` and writes `release/CreatorPilot-AI-Studio-0.2.0-win-x64.zip`.
-
-To build the installer `.exe`, install **NSIS 3** (`apt install nsis` on Debian/Ubuntu, or the NSIS package on Windows) and run this from the project root after `npm run package:win`:
+To build the installer `.exe`, install **NSIS 3** (`apt install nsis` on Debian/Ubuntu, or the NSIS package on Windows) and run:
 
 ```bash
 npm run package:win:installer
 ```
 
-This calls `makensis -INPUTCHARSET UTF8 electron/installer.nsi` and writes `release/CreatorPilot-AI-Studio-0.2.0-win-x64-setup.exe`. The installer is per-user, needs no admin rights, installs the contents of `build-cache/win-unpacked`, adds shortcuts and includes an uninstaller. It is not code-signed.
+This calls `makensis -INPUTCHARSET UTF8 electron/installer.nsi` and writes `release/CreatorPilot-AI-Studio-0.3.0-win-x64-setup.exe`. The installer is per-user, needs no admin rights, installs the contents of `build-cache/win-unpacked` (including `engine/`), adds shortcuts and includes an uninstaller. It is not code-signed.
 
-The desktop shell is `electron/main.cjs`. It loads `dist/index.html` with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true` and navigation blocked.
+The desktop shell is `electron/main.cjs`: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, navigation blocked, and a preload bridge (`electron/preload.cjs`) that exposes only the model and engine functions. Generated images are served through the `cp-asset://outputs/<file>.png` protocol, which reads only PNG files inside the output folder.
 
----
+## 6. Run from source and test the engine modules
 
-## 5. Build the Android APK
-
-Requirements:
-
-- **JDK 21** (Capacitor 9 compiles with Java 21; JDK 17 fails).
-- **Android SDK Platform 37** (`platforms;android-37.0`) and **Build-Tools 37.0.0**.
-- `ANDROID_HOME` set, or create `android/local.properties` with `sdk.dir=/absolute/path/to/android-sdk`.
-- The Gradle wrapper downloads Gradle 9.8.2 on the first run.
-
-Copy the latest web build into the native project:
+Requirements: **Node.js 24 or newer** and npm.
 
 ```bash
 npm ci
-npm run android:sync
+npm run dev          # http://localhost:3000
+npm run build        # production web build
+npm run typecheck
+npm run test:engine  # downloader, checksums, resume, request validation, engine service with a fake worker
 ```
 
-Debug APK:
+`npm run test:engine` needs no GPU and no network. It starts a local HTTP server, downloads test files through `electron/model-download.cjs`, and checks checksum rejection, cancel/resume with `Range`, disk verification and the engine service flow (including rejection of a non-PNG output).
+
+To run the engine worker directly (shows Python, PyTorch and CUDA status):
 
 ```bash
-cd android
-./gradlew assembleDebug        # Windows: gradlew.bat assembleDebug
+python engine/worker.py --hello
 ```
 
-Output: `android/app/build/outputs/apk/debug/app-debug.apk`.
+Worker protocol: JSON lines on stdin (commands `generate`, `cancel`, `unload`, `shutdown`) and stdout (events `hello`, `state`, `progress`, `result`, `cancelled`, `error`). It binds no network port. In CLI mode the engine runs on the GPU; `engine/worker.py` accepts SDXL requests with width and height from 256 to 1536 in steps of 8, 1 to 100 steps, guidance 0 to 20, seed 0 to 4294967295 and batch 1 to 4. Those limits are also enforced in `electron/engine.cjs`.
 
-Release APK (minified, signed with your own key):
+## 7. Offline model packs
 
-```bash
-# 1. Make a keystore. Keep it and its passwords out of git.
-keytool -genkeypair -v -keystore creatorpilot-release.keystore \
-  -alias creatorpilot -keyalg RSA -keysize 4096 -validity 10000
-
-# 2. Tell Gradle which key to use. android/app/build.gradle reads these variables.
-export CP_ANDROID_KEYSTORE=/absolute/path/creatorpilot-release.keystore
-export CP_ANDROID_KEYSTORE_PASSWORD='your-store-password'
-export CP_ANDROID_KEY_ALIAS=creatorpilot
-export CP_ANDROID_KEY_PASSWORD='your-key-password'
-
-# 3. Build.
-cd android
-./gradlew assembleRelease       # Windows: gradlew.bat assembleRelease
-```
-
-Output: `android/app/build/outputs/apk/release/app-release.apk`. If the `CP_ANDROID_*` variables are missing, the release APK is left unsigned.
-
-Native settings:
-
-- App ID: `com.creatorpilot.aistudio`
-- App name: `CreatorPilot AI Studio`
-- Version: `0.2.0` (version code `2`)
-- Min SDK: `26` (Android 8.0)
-- Compile/target SDK: `37`
-- Capacitor config: `capacitor.config.ts` (`webDir: 'dist'`, `androidScheme: 'https'`)
-
----
-
-## 6. Test a model pack
+Offline packs still work on every platform and do not need a network connection.
 
 1. In **Models**, choose **Import model pack**.
 2. Download **Test pack (.zip)**, then unzip it.
@@ -200,11 +134,9 @@ Native settings:
 4. Choose **Verify pack**, then **Register model**.
 5. Use **Activate** in the registry, then open **Image Studio** and choose **Generate image**.
 
-The job is blocked with “Local inference engine is offline”. This is expected: the test pack contains no weights and the packaged app has no inference engine.
+The test pack contains no weights, so the engine blocks the job with “No CUDA engine adapter exists for this model.” That is expected for a test pack.
 
-To test a bad pack, change `config.json` after selecting the original manifest. Verification reports a checksum mismatch and registration is allowed only as a non-activatable entry.
-
-### Manifest shape
+Manifest shape:
 
 ```json
 {
@@ -234,53 +166,88 @@ To test a bad pack, change `config.json` after selecting the original manifest. 
 
 Paths must be relative and must not contain `..`. Only files matching both size and SHA-256 are marked verified. A checksum match does not prove a file is safe or that its licence allows use.
 
----
+## 8. Build the Android APK
 
-## 7. Project structure
+Requirements:
+
+- **JDK 21** (Capacitor 9 compiles with Java 21; JDK 17 fails).
+- **Android SDK Platform 37** (`platforms;android-37.0`) and **Build-Tools 37.0.0**.
+- `ANDROID_HOME` set, or `android/local.properties` with `sdk.dir=/absolute/path/to/android-sdk`.
+- The Gradle wrapper downloads Gradle 9.8.2 on the first run.
+
+Copy the latest web build into the native project:
+
+```bash
+npm run android:sync
+```
+
+Debug APK: `cd android && ./gradlew assembleDebug`. Output: `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+Release APK (minified, signed with your own key):
+
+```bash
+keytool -genkeypair -v -keystore creatorpilot-release.keystore \
+  -alias creatorpilot -keyalg RSA -keysize 4096 -validity 10000
+export CP_ANDROID_KEYSTORE=/absolute/path/creatorpilot-release.keystore
+export CP_ANDROID_KEYSTORE_PASSWORD='your-store-password'
+export CP_ANDROID_KEY_ALIAS=creatorpilot
+export CP_ANDROID_KEY_PASSWORD='your-key-password'
+cd android && ./gradlew assembleRelease
+```
+
+Output: `android/app/build/outputs/apk/release/app-release.apk`. Without the `CP_ANDROID_*` variables the release APK is left unsigned.
+
+The Android project keeps version `0.2.0` (code `2`), app ID `com.creatorpilot.aistudio`, min SDK `26`, compile/target SDK `37`. The Android build shares the web UI, so it shows the CUDA engine as unavailable and has no model download. Android on-device inference is separate work.
+
+## 9. Project structure
 
 ```text
 electron/
-  main.cjs             Desktop shell (sandboxed window, local dist/index.html)
+  main.cjs             Desktop shell, IPC handlers, cp-asset output protocol
+  preload.cjs          Sandboxed bridge: engine and model functions only
+  model-catalog.cjs    SDXL Base 1.0 file list with real sizes and SHA-256 digests
+  model-download.cjs   Streaming downloader: hash while writing, resume, disk check, verify, remove
+  engine.cjs           Python discovery, worker process, job events, PNG output validation
   installer.nsi        Windows installer script (NSIS 3)
+engine/
+  worker.py            Local SDXL worker (diffusers + PyTorch CUDA), JSON-lines protocol
+  requirements.txt     diffusers, transformers, accelerate, safetensors, Pillow
+  setup-windows.ps1    One-time Windows setup (PyTorch CUDA wheel + packages + self-check)
 android/               Capacitor 9 native Android project
 scripts/
-  make-icons.mjs       Pure-JS app icon, ICO and Android launcher/splash generator
+  make-icons.mjs       App icon, ICO and Android launcher/splash generator
   package-windows.mjs  Electron runtime download, EXE branding, portable ZIP
+  test-engine.mjs      Node tests for the engine modules that do not need a GPU
 src/
   components/          Sidebar, Topbar, job drawer, project and import dialogs
-  context/             Workspace state, persistence and job state machine
+  context/             Workspace state, engine events, job state machine, persistence
   data/                Sample projects, templates, model catalogue, module blueprints
-  lib/                 Manifest validation, pack hashing, browser hardware hints
-  pages/               Home, Image Studio, Models, Settings, module blueprints
+  lib/                 desktop bridge types, manifest checks, pack hashing, hardware hints
+  pages/               Overview, Image Studio, Models, Settings, module blueprints
   styles/              Responsive interface styles
-public/
-  assets/              Curated sample artwork
-  sample-model-pack/   Tiny test pack for the import flow
+public/                Sample artwork and the tiny offline test pack
 build/                 Generated app icons (committed)
 release/               Built installers and packages (ignored by git)
 ```
 
----
-
-## 8. Roadmap mapping
+## 10. Roadmap mapping
 
 | Plan milestone | Status in this repository |
 | --- | --- |
 | Phase 0 — Foundation hardening | Typed web workspace, persistent state, error handling, Windows and Android shells |
-| Phase 1 — Hardware and model manager | Capability hints, manifest checks, checksum verification, activation states |
-| Phase 2 — Image Engine | Prompt controls, presets, queue states, cancellation and honest blocked output |
-| Phase 3+ | Module blueprints only, with entry gates from the plan |
+| Phase 1 — Hardware and model manager | Engine GPU/VRAM report, catalogue download with SHA-256 checks, manifest checks, pack verification, activation, disk verify |
+| Phase 2 — Image Engine | SDXL Base 1.0 generation through a local PyTorch CUDA worker, honest job states, cancellation and validated PNG output (Windows desktop) |
+| Phase 3+ | Module blueprints only, with entry gates from the plan. No adapters for video, upscaling or speech yet. |
 
-Real GPU inference remains separate work. It needs a desktop inference engine, CUDA/PyTorch worker processes, model licence review, hardware benchmarks and the acceptance tests listed in the development plan. The Electron and Capacitor shells are ready to host that UI, but they do not contain that engine.
+## 11. Build verification and limits
 
----
+What was checked in the Linux cloud build environment (no NVIDIA GPU, no Windows machine):
 
-## 9. Build verification and limits
+- **Type check and web build** — `npm run typecheck` and `npm run build` pass.
+- **Engine module tests** — `npm run test:engine` passes 8 tests: catalogue digest format, verified download, wrong-digest rejection and deletion, cancel + resume with a `Range` request, disk verification detecting a one-byte change, removal, request validation, and `EngineService` forwarding worker states and rejecting a non-PNG output (using a fake worker process).
+- **Live download check** — `model-download.cjs` downloaded the real `model_index.json` from `stabilityai/stable-diffusion-xl-base-1.0` on Hugging Face and accepted it after checking its SHA-256. The four weight files (6.9 GB) were not downloaded in full here.
+- **UI flows** — a headless Chromium test drove the built UI in web mode and in desktop mode with a mocked preload bridge: install with progress and per-file display, the verified state, activation, generation progress, completed PNG shown as a project asset, cancel, retry, verify files on disk, remove, blocked state when the engine is unavailable, and the Activity drawer. The mock proves the UI wiring, not the real engine.
+- **Worker** — `python3 engine/worker.py --hello` runs and reports the real status (here: “PyTorch is not installed”, because it is not installed in this container). `py_compile` passes. The CUDA generation path has **not** run on a GPU, because this environment has no NVIDIA GPU and no PyTorch CUDA.
+- **Windows packages** — built with `npm run package:win` and NSIS; contents were inspected, including `engine/` and `electron/preload.cjs`. The app and the engine were **not** launched on Windows, and the Electron shell was **not** started here (no display).
 
-The release artifacts are produced in a Linux cloud build environment:
-
-- **Windows portable ZIP:** verified to contain the branded `CreatorPilot AI Studio.exe`, the Electron runtime, `resources/app` and all web assets. Executable icon and version resources were patched with `resedit`. The build was **not** launched on a Windows machine.
-- **Windows installer EXE:** compiled with native NSIS 3.09. The installer contents were inspected after compilation. It was **not** run on Windows.
-- **Android APK:** `apksigner verify` passes (APK Signature Scheme v2, 4096-bit RSA preview key), `zipalign -c 4` passes, and `aapt2 dump badging` reports package `com.creatorpilot.aistudio`, version `0.2.0` (code `2`), min SDK 26 and target SDK 37. The APK was **not** installed on a physical device or emulator.
-
-Because the Windows and Android packages were not run on their target systems, treat this as a preview build. Test it on your own hardware before relying on it.
+Before you rely on local generation, run the app on your Windows RTX machine, run `engine\setup-windows.ps1`, install SDXL Base 1.0, and generate one test image. Treat this as an engine preview: the first job's speed and VRAM use depend on your GPU, driver and PyTorch build, and they have not been measured here.

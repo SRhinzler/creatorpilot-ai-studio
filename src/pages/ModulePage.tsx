@@ -146,8 +146,8 @@ export function ModulePage({ module, onNavigate }: ModulePageProps) {
               <Check size={12} strokeWidth={3} />
             </span>
             <div>
-              <strong>v0.2 · Image Engine slice</strong>
-              <p>Workspace, model checks and job transparency are available now.</p>
+              <strong>v0.3 · Image Engine slice</strong>
+              <p>Workspace, model install with SHA-256 checks, job transparency and local CUDA image generation are available in the Windows desktop app.</p>
             </div>
           </li>
           <li>
@@ -175,7 +175,7 @@ export function ModulePage({ module, onNavigate }: ModulePageProps) {
       </section>
 
       <footer className="page-footnote">
-        <span>CreatorPilot AI Studio · v0.2 Image Engine slice</span>
+        <span>CreatorPilot AI Studio · v0.3 CUDA engine slice</span>
         <span>No controls on this page simulate generation or report fake progress.</span>
       </footer>
     </div>

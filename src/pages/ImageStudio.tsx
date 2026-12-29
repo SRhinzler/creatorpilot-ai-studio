@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Box,
+  Ban,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -13,6 +14,7 @@ import {
   FolderPlus,
   ImagePlus,
   Info,
+  LoaderCircle,
   Plus,
   RotateCw,
   Save,
@@ -20,8 +22,8 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useWorkspace } from '../context/WorkspaceContext';
-import type { GenerationJob, PageKey, Project } from '../types';
+import { isTerminalState, useWorkspace } from '../context/WorkspaceContext';
+import type { GenerationJob, JobState, PageKey, Project } from '../types';
 
 interface ImageStudioProps {
   onNavigate: (page: PageKey) => void;
@@ -89,18 +91,32 @@ function estimateVram(baseVram: number, width: number, height: number, quality: 
   return Math.round(baseVram * (0.55 + 0.45 * areaFactor) * qualityFactor * 10) / 10;
 }
 
+const ACTIVE_JOB_LABEL: Partial<Record<JobState, string>> = {
+  queued: 'Queued…',
+  validating: 'Validating…',
+  preparing: 'Preparing the engine…',
+  loading_model: 'Loading model onto the GPU…',
+  running: 'Generating on the GPU…',
+  postprocessing: 'Decoding and saving the PNG…',
+};
+
 export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudioProps) {
   const {
     data,
     activeProject,
     activeModel,
     settings,
+    engineStatus,
+    engineChecking,
+    desktopAvailable,
+    refreshEngine,
     setActiveProjectId,
     updateProjectPrompt,
     addLocalAsset,
     setProjectCover,
     removeProjectAsset,
     submitImageJob,
+    cancelJob,
     notify,
   } = useWorkspace();
 
@@ -114,17 +130,26 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
   const [seed, setSeed] = useState(() => randomSeed());
   const [batch, setBatch] = useState(1);
   const [previewAssetId, setPreviewAssetId] = useState<string | null>(null);
-  const [lastJob, setLastJob] = useState<GenerationJob | null>(null);
+  const [lastJobId, setLastJobId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const project = activeProject;
+  const lastJob = lastJobId ? data.jobs.find((job) => job.id === lastJobId) ?? null : null;
+  const jobActive = Boolean(lastJob && !isTerminalState(lastJob.state));
 
   useEffect(() => {
     if (!project) return;
     setPrompt(project.prompt);
     setPreviewAssetId(null);
-    setLastJob(null);
+    setLastJobId(null);
   }, [project?.id]);
+
+  // Show a finished generation on the canvas as soon as the engine returns the PNG.
+  useEffect(() => {
+    if (lastJob?.state === 'completed' && lastJob.outputAssetId) {
+      setPreviewAssetId(lastJob.outputAssetId);
+    }
+  }, [lastJob?.state, lastJob?.outputAssetId]);
 
   const aspect = ASPECTS.find((item) => item.id === aspectId) ?? ASPECTS[0];
   const scale = quality === 'Draft' ? 0.75 : 1;
@@ -164,10 +189,9 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
       notify('Add a prompt before you generate.', 'warning');
       return;
     }
-    const job = submitImageJob({
+    const job: GenerationJob = submitImageJob({
       projectId: project.id,
       prompt: finalPrompt,
-      engineConnected: false,
       parameters: {
         negativePrompt: negativePrompt.trim(),
         aspectRatio: aspect.id,
@@ -181,9 +205,13 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
         batch,
       },
     });
-    setLastJob(job);
-    notify('No image was generated. The job was blocked; open Activity for details.', 'warning');
-    if (settings.autoOpenJobs) onOpenJobs();
+    setLastJobId(job.id);
+    if (job.state === 'blocked') {
+      notify('No image was generated. The job was blocked; open Activity for details.', 'warning');
+      if (settings.autoOpenJobs) onOpenJobs();
+    } else {
+      notify('Job sent to the local CUDA engine. Progress is shown below and in Activity.', 'info');
+    }
   }, [
     project,
     prompt,
@@ -273,11 +301,11 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
   };
 
   const handleRemoveAsset = () => {
-    if (!project || !previewAsset || previewAsset.source !== 'local-import') return;
+    if (!project || !previewAsset || previewAsset.source === 'curated-sample') return;
     const name = previewAsset.name;
     removeProjectAsset(project.id, previewAsset.id);
     setPreviewAssetId(null);
-    notify(`${name} removed from this project.`, 'info');
+    notify(`${name} removed from this project. The PNG file stays in the app output folder.`, 'info');
   };
 
   const handleUseAsCover = () => {
@@ -310,26 +338,35 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
     );
   }
 
+  const engineReady = Boolean(engineStatus?.available);
+  const engineDetail = engineReady
+    ? `CUDA ready · ${engineStatus?.gpuName ?? 'GPU'}${engineStatus?.vramGb ? ` · ${engineStatus.vramGb} GB VRAM` : ''}`
+    : engineStatus === null && !desktopAvailable
+      ? 'Only the Windows desktop app includes the local CUDA engine.'
+      : engineChecking || engineStatus === null
+        ? 'Checking the local engine…'
+        : engineStatus.error || 'The local CUDA engine is not available.';
+
   const readiness = [
     {
-      label: 'Verified model pack',
+      label: 'Verified model files',
       ok: displayModel?.hashStatus === 'verified',
       detail:
         displayModel?.hashStatus === 'verified'
-          ? `${displayModel.name} passed checksum verification.`
-          : 'Import a pack with a manifest and matching files.',
+          ? `${displayModel.name} passed the SHA-256 checks.`
+          : 'Install SDXL Base 1.0 in Model Manager, or import a verified pack.',
     },
     {
       label: 'Image model active',
       ok: Boolean(activeImageModel),
       detail: activeImageModel
-        ? `${activeImageModel.name} is the active image adapter.`
+        ? `${activeImageModel.name} is the active image model.`
         : 'Activate a verified image model in Model Manager.',
     },
     {
-      label: 'Local engine connected',
-      ok: false,
-      detail: 'Local inference engine is not connected in this preview.',
+      label: 'Local CUDA engine',
+      ok: engineReady,
+      detail: engineDetail,
     },
   ];
 
@@ -347,8 +384,8 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
           </p>
         </div>
         <span className="phase-badge">
-          <span className="status-dot is-amber" />
-          v0.2 slice · Engine offline
+          <span className={`status-dot ${engineReady ? 'is-lime' : 'is-amber'}`} />
+          v0.3 slice · {engineReady ? 'CUDA engine ready' : 'Engine offline'}
         </span>
       </section>
 
@@ -560,12 +597,42 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
             </div>
           </div>
 
-          <button className="button button-primary generate-button" onClick={handleGenerate} disabled={!canGenerate}>
-            <Sparkles size={18} />
-            Generate image
+          <button
+            className="button button-primary generate-button"
+            onClick={handleGenerate}
+            disabled={!canGenerate || jobActive}
+          >
+            {jobActive ? <LoaderCircle size={18} className="spin" /> : <Sparkles size={18} />}
+            {jobActive ? 'Generating…' : 'Generate image'}
             <kbd>Ctrl ↵</kbd>
           </button>
           {!prompt.trim() && <p className="generate-hint">Add a prompt to continue.</p>}
+
+          {lastJob && jobActive && (
+            <div className="generate-progress" role="status" aria-live="polite">
+              <div className="generate-progress-head">
+                <span>
+                  <LoaderCircle size={13} className="spin" /> {ACTIVE_JOB_LABEL[lastJob.state] ?? 'Working…'}
+                </span>
+                <strong>{lastJob.progress}%</strong>
+              </div>
+              <div className="generate-bar" aria-hidden="true">
+                <span style={{ width: `${lastJob.progress}%` }} />
+              </div>
+              <div className="generate-progress-foot">
+                <span>Step progress is reported by the engine worker. A job only completes after the PNG file is checked.</span>
+                <button className="text-button is-danger" onClick={() => void cancelJob(lastJob.id)}>
+                  <Ban size={13} /> Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!engineReady && (
+            <button className="text-button engine-check-link" onClick={() => void refreshEngine()} disabled={engineChecking}>
+              <RotateCw size={13} className={engineChecking ? 'spin' : ''} /> Check engine again
+            </button>
+          )}
 
           <p className="control-footnote">
             <Info size={13} />
@@ -595,13 +662,15 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
             </span>
           </div>
 
-          {lastJob && lastJob.state === 'blocked' && (
+          {lastJob && (lastJob.state === 'blocked' || lastJob.state === 'failed') && (
             <div className="stage-alert" role="status">
               <span className="stage-alert-icon">
                 <AlertTriangle size={17} />
               </span>
               <div>
-                <strong>No image was generated.</strong>
+                <strong>
+                  {lastJob.state === 'blocked' ? 'No image was generated.' : 'The engine could not finish this image.'}
+                </strong>
                 <p>{lastJob.error}</p>
               </div>
               <button className="text-button" onClick={onOpenJobs}>
@@ -616,7 +685,11 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
                 <img src={previewAsset.url} alt={`${project.name}: ${previewAsset.name}`} />
                 <span className="stage-asset-badge">
                   <span className="status-dot is-lime" />
-                  {previewAsset.source === 'curated-sample' ? 'Curated sample' : 'Local import'}
+                  {previewAsset.source === 'curated-sample'
+                    ? 'Curated sample'
+                    : previewAsset.source === 'engine-output'
+                      ? 'Generated locally'
+                      : 'Local import'}
                 </span>
                 <span className="stage-asset-index">
                   {previewIndex + 1} / {project.assets.length}
@@ -667,9 +740,9 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
                       <CheckCircle2 size={14} /> Use as cover
                     </button>
                   )}
-                  {previewAsset.source === 'local-import' && (
+                  {previewAsset.source !== 'curated-sample' && (
                     <button className="text-button is-danger" onClick={handleRemoveAsset}>
-                      <Trash2 size={14} /> Remove
+                      <Trash2 size={14} /> Remove from project
                     </button>
                   )}
                 </div>
@@ -685,7 +758,9 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
                 <span className="stage-caption-disclaimer">
                   {previewAsset.source === 'curated-sample'
                     ? 'Sample art for layout preview. Not created by local AI.'
-                    : 'Imported into this browser project. Stored as a local data URL.'}
+                    : previewAsset.source === 'engine-output'
+                      ? 'Generated on this device by the local CUDA engine. The PNG is in the app output folder.'
+                      : 'Imported into this project. Stored as a local data URL.'}
                 </span>
               </div>
             </div>
@@ -832,8 +907,8 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
             <div className="readiness-callout">
               <CloudOff size={16} />
               <p>
-                This web build never marks a job complete without a validated output file. Jobs stop at the
-                blocker and keep the reason.
+                A job is never marked complete without a valid PNG from the engine. When the engine cannot
+                run, the job stops at the blocker and keeps the exact reason.
               </p>
             </div>
           </section>

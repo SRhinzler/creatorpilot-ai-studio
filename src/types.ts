@@ -14,7 +14,7 @@ export type PageKey =
 
 export type ProjectKind = 'Film' | 'Campaign' | 'Character' | 'Moodboard';
 
-export type AssetSource = 'curated-sample' | 'local-import';
+export type AssetSource = 'curated-sample' | 'local-import' | 'engine-output';
 
 export interface ProjectAsset {
   id: string;
@@ -157,6 +157,7 @@ export interface ModelRecord {
   importedAt?: string;
   files?: ModelFile[];
   importedFileName?: string;
+  installSource?: 'pack' | 'download';
   compatibilityNote?: string;
 }
 

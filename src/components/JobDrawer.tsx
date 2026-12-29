@@ -67,8 +67,12 @@ function JobCard({ job }: { job: GenerationJob }) {
   const meta = STATE_META[job.state];
 
   const handleRetry = () => {
-    retryJob(job.id);
-    notify('Job queued again. It is still blocked by the offline engine or missing model.', 'warning');
+    const result = retryJob(job.id);
+    if (result === 'started') {
+      notify('Job queued again and sent to the local CUDA engine.', 'info');
+    } else {
+      notify('Job queued again. It is still blocked; open the job for the exact reason.', 'warning');
+    }
   };
 
   return (
@@ -103,6 +107,15 @@ function JobCard({ job }: { job: GenerationJob }) {
           {job.parameters.width}×{job.parameters.height} · Seed {job.parameters.seed}
         </span>
       </div>
+
+      {!terminal && (
+        <div className="job-progress">
+          <div className="job-progress-bar" aria-hidden="true">
+            <span style={{ width: `${job.progress}%` }} />
+          </div>
+          <span className="job-progress-value">{job.progress}%</span>
+        </div>
+      )}
 
       <div className="job-card-actions">
         <button
@@ -151,7 +164,8 @@ function JobCard({ job }: { job: GenerationJob }) {
 }
 
 export function JobDrawer({ open, onClose }: JobDrawerProps) {
-  const { data, clearTerminalJobs } = useWorkspace();
+  const { data, engineStatus, engineChecking, clearTerminalJobs } = useWorkspace();
+  const engineReady = Boolean(engineStatus?.available);
   const terminalCount = data.jobs.filter((job) => isTerminalState(job.state)).length;
 
   useEffect(() => {
@@ -216,10 +230,14 @@ export function JobDrawer({ open, onClose }: JobDrawerProps) {
         </div>
 
         <footer className="drawer-footer">
-          <span className="status-dot is-amber" />
+          <span className={`status-dot ${engineReady ? 'is-lime' : 'is-amber'}`} />
           <p>
-            Engine offline. This preview validates requests and records state, but it does not run
-            AI inference.
+            {engineReady
+              ? `CUDA engine ready · ${engineStatus?.gpuName ?? 'GPU'}${engineStatus?.vramGb ? ` · ${engineStatus.vramGb} GB VRAM` : ''}. Jobs run on this device.`
+              : engineChecking
+                ? 'Checking the local CUDA engine…'
+                : engineStatus?.error ||
+                  'Engine offline. This build records job state and keeps the exact blocker. It does not run AI inference.'}
           </p>
         </footer>
       </aside>
