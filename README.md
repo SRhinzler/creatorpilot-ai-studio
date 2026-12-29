@@ -1,10 +1,10 @@
 # CreatorPilot AI Studio
 
-A local-first creative workspace. Version **0.3.0** adds the first desktop engine slice on Windows: real model download with SHA-256 checks and local image generation through a PyTorch CUDA worker.
+A local-first creative workspace. Version **0.3.2** is the latest patch of the 0.3 desktop engine preview on Windows: real model download with SHA-256 checks and local image generation through a PyTorch CUDA worker. It fixes Python selection, the setup script and engine status updates.
 
 It is packaged as a **Windows desktop app** (Electron + a local Python engine) and an **Android app** (Capacitor WebView), and it also runs as a normal web app. The workspace, projects, job history and model registry work everywhere. The CUDA engine and automatic model download run only in the Windows desktop app. There is no account, no cloud inference and no telemetry.
 
-**Published build:** GitHub release `v0.3.0` has the Windows installer and portable ZIP (engine preview). Models are not bundled: install SDXL Base 1.0 from **Models** in the app (section 3). The Android APK on the release page is still the `v0.2.0` build and has no engine.
+**Published build:** GitHub release `v0.3.2` has the Windows installer and portable ZIP (engine preview). Models are not bundled: install SDXL Base 1.0 from **Models** in the app (section 3). The Android APK on the release page is still the `v0.2.0` build and has no engine.
 
 ---
 
@@ -24,7 +24,7 @@ The app itself does not bundle Python, PyTorch or model weights. `engine\setup-w
 
 ### From the built installer or portable ZIP
 
-1. Run `CreatorPilot-AI-Studio-0.3.0-win-x64-setup.exe` (per-user install, no admin rights) or unzip `CreatorPilot-AI-Studio-0.3.0-win-x64.zip` and run `CreatorPilot AI Studio.exe`.
+1. Run `CreatorPilot-AI-Studio-0.3.2-win-x64-setup.exe` (per-user install, no admin rights) or unzip `CreatorPilot-AI-Studio-0.3.2-win-x64.zip` and run `CreatorPilot AI Studio.exe`.
    The build is not code-signed, so Windows SmartScreen may warn. Choose **More info → Run anyway** only if you trust the file.
 2. Open PowerShell and run the engine setup once:
 
@@ -33,10 +33,10 @@ The app itself does not bundle Python, PyTorch or model weights. `engine\setup-w
    ```
 
    For the portable ZIP, use the `engine\setup-windows.ps1` inside the unzipped folder instead.
-   This installs PyTorch with CUDA (`https://download.pytorch.org/whl/cu128`), `diffusers`, `transformers`, `accelerate`, `safetensors` and `Pillow`, then runs the engine self-check.
+   This installs PyTorch with CUDA (`https://download.pytorch.org/whl/cu128`), `diffusers`, `transformers`, `accelerate`, `safetensors` and `Pillow`, then runs the engine self-check. The script stops with an error if the self-check does not pass, and it prints the full path of the Python it used.
 3. Start the app. The sidebar shows **CUDA engine ready** with your GPU name when the engine check passes. If it does not, the sidebar and **Settings → Inference engine** show the exact reason.
 
-If you use a different Python command, set `CP_PYTHON` to its full path before starting the app. The setup script accepts `-Python` and `-CudaIndex` parameters.
+The app checks these Python commands on Windows: `python`, `py -3.12`, `py -3.11`, `py -3` and `python3`. It uses the first one that reports PyTorch and CUDA. If PyTorch is missing for one Python, the app error shows the full path of that Python. Run the setup again for that interpreter, or set `CP_PYTHON` to the full path of the Python that has PyTorch, before starting the app. The setup script accepts `-Python` and `-CudaIndex` parameters. After you install packages while the app is open, click **Refresh check** on Models or **Check engine** in Settings, or send the job again.
 
 ## 3. Install a model and generate an image
 
@@ -90,7 +90,7 @@ npm ci
 npm run package:win
 ```
 
-`npm run package:win` runs `npm run icons`, `npm run build`, downloads `electron-v45.8.2-win32-x64.zip` (cached in `build-cache/`), brands the EXE, and writes `release/CreatorPilot-AI-Studio-0.3.0-win-x64.zip`. The app folder includes `dist/`, `electron/` (main, preload, model downloader, engine service) and `engine/` (Python worker, requirements, setup script).
+`npm run package:win` runs `npm run icons`, `npm run build`, downloads `electron-v45.8.2-win32-x64.zip` (cached in `build-cache/`), brands the EXE, and writes `release/CreatorPilot-AI-Studio-0.3.2-win-x64.zip`. The app folder includes `dist/`, `electron/` (main, preload, model downloader, engine service) and `engine/` (Python worker, requirements, setup script).
 
 To build the installer `.exe`, install **NSIS 3** (`apt install nsis` on Debian/Ubuntu, or the NSIS package on Windows) and run:
 
@@ -98,7 +98,7 @@ To build the installer `.exe`, install **NSIS 3** (`apt install nsis` on Debian/
 npm run package:win:installer
 ```
 
-This calls `makensis -INPUTCHARSET UTF8 electron/installer.nsi` and writes `release/CreatorPilot-AI-Studio-0.3.0-win-x64-setup.exe`. The installer is per-user, needs no admin rights, installs the contents of `build-cache/win-unpacked` (including `engine/`), adds shortcuts and includes an uninstaller. It is not code-signed.
+This calls `makensis -INPUTCHARSET UTF8 electron/installer.nsi` and writes `release/CreatorPilot-AI-Studio-0.3.2-win-x64-setup.exe`. The installer is per-user, needs no admin rights, installs the contents of `build-cache/win-unpacked` (including `engine/`), adds shortcuts and includes an uninstaller. It is not code-signed.
 
 The desktop shell is `electron/main.cjs`: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, navigation blocked, and a preload bridge (`electron/preload.cjs`) that exposes only the model and engine functions. Generated images are served through the `cp-asset://outputs/<file>.png` protocol, which reads only PNG files inside the output folder.
 
@@ -244,7 +244,7 @@ release/               Built installers and packages (ignored by git)
 What was checked in the Linux cloud build environment (no NVIDIA GPU, no Windows machine):
 
 - **Type check and web build** — `npm run typecheck` and `npm run build` pass.
-- **Engine module tests** — `npm run test:engine` passes 8 tests: catalogue digest format, verified download, wrong-digest rejection and deletion, cancel + resume with a `Range` request, disk verification detecting a one-byte change, removal, request validation, and `EngineService` forwarding worker states and rejecting a non-PNG output (using a fake worker process).
+- **Engine module tests** — `npm run test:engine` passes 9 tests: catalogue digest format, verified download, wrong-digest rejection and deletion, cancel + resume with a `Range` request, disk verification detecting a one-byte change, removal, request validation, and `EngineService` forwarding worker states and rejecting a non-PNG output (using a fake worker process).
 - **Live download check** — `model-download.cjs` downloaded the real `model_index.json` from `stabilityai/stable-diffusion-xl-base-1.0` on Hugging Face and accepted it after checking its SHA-256. The four weight files (6.9 GB) were not downloaded in full here.
 - **UI flows** — a headless Chromium test drove the built UI in web mode and in desktop mode with a mocked preload bridge: install with progress and per-file display, the verified state, activation, generation progress, completed PNG shown as a project asset, cancel, retry, verify files on disk, remove, blocked state when the engine is unavailable, and the Activity drawer. The mock proves the UI wiring, not the real engine.
 - **Worker** — `python3 engine/worker.py --hello` runs and reports the real status (here: “PyTorch is not installed”, because it is not installed in this container). `py_compile` passes. The CUDA generation path has **not** run on a GPU, because this environment has no NVIDIA GPU and no PyTorch CUDA.

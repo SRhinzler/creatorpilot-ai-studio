@@ -157,6 +157,7 @@ app.whenReady().then(() => {
     catalog: MODEL_CATALOG,
   });
   engine.on('event', (event) => send('cp:engine-event', event));
+  engine.on('status', (status) => send('cp:engine-status-event', status));
 
   registerAssetProtocol(outputsDir);
   registerIpc({ downloader, modelsDir });

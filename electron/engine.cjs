@@ -27,6 +27,7 @@ function normalizeHello(info, candidate) {
     available,
     python: candidate ? candidate.command : null,
     pythonArgs: candidate ? candidate.args : [],
+    pythonPath: info?.executable ?? null,
     pythonVersion: info?.python ?? null,
     torch: info?.torch ?? null,
     diffusers: info?.diffusers ?? null,
@@ -91,7 +92,13 @@ class EngineService extends EventEmitter {
     const list = [];
     if (process.env.CP_PYTHON) list.push({ command: process.env.CP_PYTHON, args: [] });
     if (process.platform === 'win32') {
-      list.push({ command: 'python', args: [] }, { command: 'py', args: ['-3'] }, { command: 'python3', args: [] });
+      list.push(
+        { command: 'python', args: [] },
+        { command: 'py', args: ['-3.12'] },
+        { command: 'py', args: ['-3.11'] },
+        { command: 'py', args: ['-3'] },
+        { command: 'python3', args: [] },
+      );
     } else {
       list.push({ command: 'python3', args: [] }, { command: 'python', args: [] });
     }
@@ -102,86 +109,103 @@ class EngineService extends EventEmitter {
     return { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1' };
   }
 
-  // Runs `worker.py --hello` for each Python candidate and keeps the first real answer.
-  runHello() {
-    const candidates = this.candidatePythons();
+  // Runs `worker.py --hello` for one Python candidate. Resolves with the normalized status and
+  // whether the candidate could be started at all.
+  probePython(candidate) {
     return new Promise((resolve) => {
-      let index = 0;
-      let lastError = '';
-      const tryNext = () => {
-        if (index >= candidates.length) {
-          resolve(
-            normalizeHello(
-              {
-                ok: false,
-                cuda: false,
-                error: `Python 3.11 or 3.12 was not found.${lastError ? ` (${lastError})` : ''} Install Python from python.org, then run engine\\setup-windows.ps1 to add PyTorch CUDA and the engine packages.`,
-              },
-              null,
-            ),
-          );
-          return;
-        }
-        const candidate = candidates[index];
-        index += 1;
-        let child;
+      let child;
+      try {
+        child = spawn(candidate.command, [...candidate.args, this.workerPath, '--hello'], {
+          env: this.pythonEnv(),
+          windowsHide: true,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+      } catch {
+        resolve({
+          started: false,
+          status: normalizeHello({ ok: false, cuda: false, error: `${candidate.command} was not found.` }, candidate),
+        });
+        return;
+      }
+      let stdout = '';
+      let stderr = '';
+      let settled = false;
+      const finish = (status, started = true) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         try {
-          child = spawn(candidate.command, [...candidate.args, this.workerPath, '--hello'], {
-            env: this.pythonEnv(),
-            windowsHide: true,
-            stdio: ['ignore', 'pipe', 'pipe'],
-          });
+          child.kill();
         } catch {
-          tryNext();
-          return;
+          // The process already ended.
         }
-        let stdout = '';
-        let stderr = '';
-        let settled = false;
-        const finish = (result) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          try {
-            child.kill();
-          } catch {
-            // The process already ended.
-          }
-          resolve(result);
-        };
-        const timer = setTimeout(() => {
-          finish(normalizeHello({ ok: false, cuda: false, error: 'The Python engine check timed out.' }, candidate));
-        }, HELLO_TIMEOUT_MS);
-        child.stdout.on('data', (chunk) => {
-          stdout += chunk.toString('utf8');
-        });
-        child.stderr.on('data', (chunk) => {
-          stderr += chunk.toString('utf8');
-          if (stderr.length > 4000) stderr = stderr.slice(-4000);
-        });
-        child.on('error', (error) => {
-          lastError = error?.code === 'ENOENT' ? `${candidate.command} was not found.` : error?.message || 'Python could not start.';
-          tryNext();
-        });
-        child.on('close', () => {
-          if (settled) return;
-          const line = stdout.trim().split(/\r?\n/).filter(Boolean).pop();
-          let info = null;
-          try {
-            info = line ? JSON.parse(line) : null;
-          } catch {
-            info = null;
-          }
-          if (info) {
-            finish(normalizeHello(info, candidate));
-          } else {
-            const detail = (stderr.trim() || lastError || 'The Python engine did not answer.').slice(0, 800);
-            finish(normalizeHello({ ok: false, cuda: false, error: `The Python engine did not answer: ${detail}` }, candidate));
-          }
-        });
+        resolve({ started, status });
       };
-      tryNext();
+      const timer = setTimeout(() => {
+        finish(normalizeHello({ ok: false, cuda: false, error: 'The Python engine check timed out.' }, candidate));
+      }, HELLO_TIMEOUT_MS);
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk.toString('utf8');
+      });
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk.toString('utf8');
+        if (stderr.length > 4000) stderr = stderr.slice(-4000);
+      });
+      child.on('error', (error) => {
+        const message =
+          error?.code === 'ENOENT' ? `${candidate.command} was not found.` : error?.message || 'Python could not start.';
+        finish(normalizeHello({ ok: false, cuda: false, error: message }, candidate), false);
+      });
+      child.on('close', () => {
+        if (settled) return;
+        const line = stdout.trim().split(/\r?\n/).filter(Boolean).pop();
+        let info = null;
+        try {
+          info = line ? JSON.parse(line) : null;
+        } catch {
+          info = null;
+        }
+        if (info) {
+          finish(normalizeHello(info, candidate));
+        } else {
+          const detail = (stderr.trim() || 'The Python engine did not answer.').slice(0, 800);
+          finish(normalizeHello({ ok: false, cuda: false, error: `The Python engine did not answer: ${detail}` }, candidate));
+        }
+      });
     });
+  }
+
+  // Checks every Python candidate and keeps the best answer: a ready engine first, then a Python
+  // with PyTorch, then any Python that answered. Stops as soon as one candidate is fully ready.
+  // This matters on Windows, where `python` and `py -3` can be different interpreters.
+  async runHello() {
+    const candidates = this.candidatePythons();
+    let best = null;
+    let bestRank = -1;
+    let lastStartError = '';
+    const rank = (status) => (status.available ? 3 : status.torch ? 2 : status.pythonVersion ? 1 : 0);
+    for (const candidate of candidates) {
+      const { started, status } = await this.probePython(candidate);
+      if (!started) {
+        lastStartError = status.error || lastStartError;
+        continue;
+      }
+      if (status.available) return status;
+      const score = rank(status);
+      if (score > bestRank) {
+        best = status;
+        bestRank = score;
+      }
+    }
+    if (best) return best;
+    return normalizeHello(
+      {
+        ok: false,
+        cuda: false,
+        error: `Python 3.11 or 3.12 was not found.${lastStartError ? ` (${lastStartError})` : ''} Install Python from python.org, then run engine\\setup-windows.ps1 to add PyTorch CUDA and the engine packages.`,
+      },
+      null,
+    );
   }
 
   async refreshStatus() {
@@ -440,7 +464,9 @@ class EngineService extends EventEmitter {
     const model = Object.prototype.hasOwnProperty.call(this.catalog, job.modelId) ? this.catalog[job.modelId] : null;
     if (!model || !model.adapter) throw blockedError('No CUDA engine adapter exists for this model.');
     const request = validateRequest(job.request);
-    const status = await this.getStatus();
+    let status = await this.getStatus();
+    // The packages may have been installed after the last check. Check again before blocking.
+    if (!status.available && this.statusCache) status = await this.refreshStatus();
     if (!status.available) throw blockedError(status.error || 'The local CUDA engine is not available.');
     if (!fs.existsSync(this.workerPath)) throw blockedError('The engine worker file is missing from this installation.');
     const install = await this.modelDownloader.getInstallState(model.id);

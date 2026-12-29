@@ -4,11 +4,13 @@
 #   powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\CreatorPilot AI Studio\engine\setup-windows.ps1"
 # or from a source checkout:
 #   powershell -ExecutionPolicy Bypass -File engine\setup-windows.ps1
+# For a specific Python interpreter:
+#   powershell -ExecutionPolicy Bypass -File engine\setup-windows.ps1 -Python "C:\Path\To\python.exe"
 #
 # What it does:
 #   1. Installs the CUDA build of PyTorch for Windows.
 #   2. Installs diffusers, transformers, accelerate, safetensors and Pillow.
-#   3. Runs the engine self-check (worker.py --hello) and prints the result.
+#   3. Runs the engine self-check (worker.py --hello) and stops if the check does not pass.
 # It does not download any model. Models are installed in CreatorPilot -> Models.
 param(
   [string]$Python = "python",
@@ -34,6 +36,8 @@ Write-Host "Using Python: $Python"
 if ($LASTEXITCODE -ne 0) {
   throw "Python was not found. Install Python 3.11 or 3.12 (64-bit) from python.org and tick 'Add python.exe to PATH'."
 }
+$pythonPath = (& $Python -c "import sys; print(sys.executable)" 2>&1 | Select-Object -Last 1)
+Write-Host "Python path: $pythonPath"
 
 Write-Host "Installing PyTorch with CUDA from $CudaIndex ... (large download, this can take several minutes)"
 Invoke-Step -Label "PyTorch install" -Arguments @("-m", "pip", "install", "--upgrade", "torch", "--index-url", $CudaIndex)
@@ -42,7 +46,17 @@ Write-Host "Installing engine packages ..."
 Invoke-Step -Label "Engine package install" -Arguments @("-m", "pip", "install", "-r", (Join-Path $engineDir "requirements.txt"))
 
 Write-Host "Running the engine self-check ..."
-Invoke-Step -Label "Engine self-check" -Arguments @((Join-Path $engineDir "worker.py"), "--hello")
+$selfCheck = & $Python (Join-Path $engineDir "worker.py") --hello 2>&1
+$selfCheck | ForEach-Object { Write-Host "$_" }
+if ($LASTEXITCODE -ne 0) {
+  throw "The engine self-check failed (exit code $LASTEXITCODE)."
+}
+if (($selfCheck -join "`n") -notmatch '"ok"\s*:\s*true') {
+  throw "The engine self-check did not pass. The JSON line above shows the reason. If it says PyTorch or a package is missing, run this script again with -Python `"$pythonPath`" and read the messages from pip."
+}
 
 Write-Host ""
-Write-Host "Done. Restart CreatorPilot AI Studio, open Models and click Install next to SDXL Base 1.0."
+Write-Host "Done."
+Write-Host "CreatorPilot uses this Python when it starts: $pythonPath"
+Write-Host "If the app still reports that the engine is not available, close it, set the CP_PYTHON environment variable to this path, and start the app again."
+Write-Host "Then open Models and click Install next to SDXL Base 1.0."

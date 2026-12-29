@@ -38,12 +38,21 @@ def emit(payload: dict) -> None:
 
 def module_info() -> dict:
     """Report Python, PyTorch, CUDA and GPU details without loading any model."""
-    info: dict = {"python": platform.python_version(), "missing": [], "cuda": False, "ok": False}
+    info: dict = {
+        "python": platform.python_version(),
+        "executable": sys.executable,
+        "missing": [],
+        "cuda": False,
+        "ok": False,
+    }
     try:
         import torch  # type: ignore
     except Exception as exc:  # noqa: BLE001
         info["missing"].append("torch")
-        info["error"] = f"PyTorch is not installed for this Python ({exc})."
+        info["error"] = (
+            f"PyTorch is not installed for this Python ({sys.executable}): {exc}. "
+            f"Run engine\\setup-windows.ps1 -Python \"{sys.executable}\" to install it."
+        )
         return info
     info["torch"] = torch.__version__
 
@@ -75,10 +84,15 @@ def module_info() -> dict:
             info["error"] = f"CUDA device query failed: {exc}"
 
     if info["missing"]:
-        info["error"] = "Python packages are missing: " + ", ".join(info["missing"]) + ". Run engine\\setup-windows.ps1."
+        info["error"] = (
+            "Python packages are missing: "
+            + ", ".join(info["missing"])
+            + f". Run engine\\setup-windows.ps1 -Python \"{sys.executable}\"."
+        )
     elif not info["cuda"] and not info.get("error"):
         info["error"] = (
-            "PyTorch cannot see a CUDA GPU. Install the CUDA build of PyTorch with engine\\setup-windows.ps1 "
+            f"PyTorch cannot see a CUDA GPU for this Python ({sys.executable}). "
+            f"Install the CUDA build of PyTorch with engine\\setup-windows.ps1 -Python \"{sys.executable}\" "
             "and update the NVIDIA driver."
         )
     elif info["cuda"] and not info["missing"] and not info.get("error"):

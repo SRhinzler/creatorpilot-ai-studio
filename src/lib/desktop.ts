@@ -5,6 +5,7 @@ import type { ModelRecord } from '../types';
 export interface EngineStatus {
   available: boolean;
   python: string | null;
+  pythonPath?: string | null;
   pythonVersion?: string | null;
   torch?: string | null;
   diffusers?: string | null;
@@ -117,6 +118,7 @@ export interface DesktopBridge {
     generate: (job: GenerateJobPayload) => Promise<{ ok: boolean; blocked?: boolean; message?: string }>;
     cancel: (jobId: string) => Promise<{ ok: boolean }>;
     onEvent: (callback: (event: EngineEvent) => void) => () => void;
+    onStatus: (callback: (status: EngineStatus) => void) => () => void;
   };
   models: {
     catalog: () => Promise<DesktopCatalog>;

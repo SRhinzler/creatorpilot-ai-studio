@@ -367,8 +367,60 @@ for line in sys.stdin:
   }
 });
 
+test('engine check tries every Python candidate and keeps one with PyTorch', async () => {
+  const { EngineService } = require(path.join(root, 'electron', 'engine.cjs'));
+  const workDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'cp-pick-'));
+  const worker = path.join(workDir, 'worker.py');
+  const plainPython = path.join(workDir, 'python-plain.sh');
+  const torchPython = path.join(workDir, 'python-torch.sh');
+  const missingPython = path.join(workDir, 'python-missing');
+  await fsp.writeFile(worker, '# placeholder\n', 'utf8');
+  await fsp.writeFile(
+    plainPython,
+    '#!/bin/sh\nprintf \'%s\\n\' \'{"python":"3.12.1","executable":"/plain/python","missing":["torch"],"cuda":false,"ok":false,"error":"PyTorch is not installed for this Python."}\'\n',
+    'utf8',
+  );
+  await fsp.writeFile(
+    torchPython,
+    '#!/bin/sh\nprintf \'%s\\n\' \'{"python":"3.12.4","executable":"/good/python","torch":"2.9.0","diffusers":"0.35","cuda":true,"cudaVersion":"12.8","gpu":"Test GPU","vramGb":12,"ok":true}\'\n',
+    'utf8',
+  );
+  await fsp.chmod(plainPython, 0o755);
+  await fsp.chmod(torchPython, 0o755);
+  const engine = new EngineService({ workerPath: worker, outputsDir: workDir, modelDownloader: {}, catalog: {} });
+  try {
+    // `python` has no PyTorch, `python3` does not exist, `py -3.12` has PyTorch.
+    engine.candidatePythons = () => [
+      { command: plainPython, args: [] },
+      { command: missingPython, args: [] },
+      { command: torchPython, args: [] },
+    ];
+    const status = await engine.runHello();
+    assert.equal(status.available, true);
+    assert.equal(status.python, torchPython);
+    assert.equal(status.pythonPath, '/good/python');
+    assert.equal(status.pythonVersion, '3.12.4');
+
+    // No candidate has PyTorch: keep the Python that answered, with its path and reason.
+    engine.candidatePythons = () => [{ command: plainPython, args: [] }, { command: missingPython, args: [] }];
+    const fallback = await engine.runHello();
+    assert.equal(fallback.available, false);
+    assert.equal(fallback.pythonPath, '/plain/python');
+    assert.match(fallback.error, /PyTorch is not installed/);
+
+    // No candidate starts at all: report that Python was not found.
+    engine.candidatePythons = () => [{ command: missingPython, args: [] }];
+    const none = await engine.runHello();
+    assert.equal(none.available, false);
+    assert.match(none.error, /was not found/);
+  } finally {
+    await fsp.rm(workDir, { recursive: true, force: true });
+  }
+});
+
 test('engine status is only available when CUDA and PyTorch are both present', () => {
   assert.equal(normalizeHello({ ok: true, cuda: true, torch: '2.7.0', python: '3.12.0' }, null).available, true);
+  assert.equal(normalizeHello({ ok: true, cuda: true, torch: '2.7.0', python: '3.12.0', executable: '/x/python' }, null).pythonPath, '/x/python');
   const noCuda = normalizeHello({ ok: false, cuda: false, torch: '2.7.0', error: 'PyTorch cannot see a CUDA GPU.' }, null);
   assert.equal(noCuda.available, false);
   assert.match(noCuda.error, /CUDA/);

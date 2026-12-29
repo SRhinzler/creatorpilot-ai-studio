@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('creatorpilot', {
     generate: (job) => ipcRenderer.invoke('cp:generate', job),
     cancel: (jobId) => ipcRenderer.invoke('cp:cancel', jobId),
     onEvent: (callback) => subscribe('cp:engine-event', callback),
+    onStatus: (callback) => subscribe('cp:engine-status-event', callback),
   },
   models: {
     catalog: () => ipcRenderer.invoke('cp:models-catalog'),

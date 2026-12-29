@@ -267,8 +267,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
       }
     })();
+    // The main process sends a status update after every fresh engine check.
+    const unsubscribe = typeof desktop.engine.onStatus === 'function'
+      ? desktop.engine.onStatus((status) => {
+          if (!cancelled) setEngineStatus(status);
+        })
+      : null;
     return () => {
       cancelled = true;
+      if (typeof unsubscribe === 'function') unsubscribe();
     };
   }, [desktop]);
 
@@ -650,10 +657,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         window.setTimeout(() => {
           void sendJobToEngine(job);
         }, 0);
+      } else if (engineChecking === false && engineStatus && !engineStatus.available) {
+        // The user may have installed the engine packages since the last check.
+        void refreshEngine();
       }
       return job;
     },
-    [data.models, data.activeModelId, data.projects, desktop, engineStatus, sendJobToEngine],
+    [data.models, data.activeModelId, data.projects, desktop, engineChecking, engineStatus, refreshEngine, sendJobToEngine],
   );
 
   const retryJob = useCallback(
@@ -699,9 +709,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }, 0);
         return 'started';
       }
+      if (engineStatus && !engineStatus.available) {
+        // The user may have installed the engine packages since the last check.
+        void refreshEngine();
+      }
       return 'blocked';
     },
-    [desktop, engineStatus, sendJobToEngine],
+    [desktop, engineChecking, engineStatus, refreshEngine, sendJobToEngine],
   );
 
   const cancelJob = useCallback(
