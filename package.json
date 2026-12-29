@@ -1,0 +1,39 @@
+{
+  "name": "creatorpilot-ai-studio",
+  "private": true,
+  "version": "0.2.0",
+  "description": "CreatorPilot AI Studio — a local-first creative workspace.",
+  "author": "CreatorPilot",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 3000",
+    "typecheck": "tsc -b --pretty false",
+    "icons": "node scripts/make-icons.mjs",
+    "android:sync": "npm run build && cap sync android",
+    "package:win": "npm run icons && npm run build && node scripts/package-windows.mjs",
+    "package:win:installer": "makensis -INPUTCHARSET UTF8 electron/installer.nsi"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/core": "9.2.1",
+    "@fontsource-variable/manrope": "^5.2.6",
+    "@fontsource/instrument-serif": "^5.2.6",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.1",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "adm-zip": "0.7.2",
+    "pe-library": "2.0.3",
+    "pngjs": "7.0.0",
+    "resedit": "3.1.1",
+    "typescript": "~5.7.2",
+    "vite": "^6.0.5"
+  }
+}

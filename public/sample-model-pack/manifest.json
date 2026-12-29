@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0",
+  "model": {
+    "id": "creatorpilot-test-pack",
+    "name": "CreatorPilot Test Pack",
+    "family": "Test Pack",
+    "task": "Image",
+    "version": "1.0",
+    "description": "Tiny verification pack for testing manifest checks. It contains no AI weights.",
+    "source": "CreatorPilot preview pack",
+    "runtime": "Test only - no inference",
+    "requirements": {
+      "vram_gb": 0,
+      "ram_gb": 0,
+      "disk_gb": 0
+    },
+    "license": {
+      "name": "CC0-1.0 (test metadata only)",
+      "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "commercial_use": "yes",
+      "redistribution": "yes",
+      "modification": "yes",
+      "notes": "Test metadata only. This pack contains no model weights."
+    }
+  },
+  "files": [
+    {
+      "path": "config.json",
+      "sha256": "cc4c6bd38d5bb61fb1ee458afa4123c33b4314b4ba35402216f1f257c9d56d01",
+      "size": 168
+    }
+  ]
+}

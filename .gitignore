@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build-cache/
+release/
+*.local
+.DS_Store
+*.log
+*.tsbuildinfo
+playwright-report/
+test-results/
+.env
+.env.*
+*.keystore
+*.jks
