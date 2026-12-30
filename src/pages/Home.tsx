@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { APP_VERSION, TEMPLATES } from '../data/catalog';
 import { useWorkspace } from '../context/WorkspaceContext';
+import { engineBackendName, engineDeviceLine } from '../lib/desktop';
 import type { PageKey, Project, ProjectKind, Template } from '../types';
 
 interface HomeProps {
@@ -164,13 +165,13 @@ export function Home({ onNavigate, onOpenProject, onNewProject }: HomeProps) {
               {engineReady ? <Cpu size={21} /> : <CloudOff size={21} />}
             </span>
             <div>
-              <h3>{engineReady ? 'CUDA engine ready' : 'Engine not connected'}</h3>
+              <h3>{engineReady ? `${engineBackendName(engineStatus)} engine ready` : 'Engine not connected'}</h3>
               <p>
                 {engineReady
-                  ? `${engineStatus?.gpuName ?? 'NVIDIA GPU'}${engineStatus?.vramGb ? ` · ${engineStatus.vramGb} GB VRAM` : ''}. Image jobs run on this device through the local Python worker.`
+                  ? `${engineDeviceLine(engineStatus)}. Image jobs run on this device through the local Python worker.`
                   : desktopAvailable
-                    ? engineStatus?.error || 'Checking the local CUDA engine…'
-                    : 'This browser or Android build saves projects, checks model packs and records job states. It cannot run CUDA inference. Use the Windows desktop app for local image generation.'}
+                    ? engineStatus?.error || 'Checking the local engine…'
+                    : 'This browser or Android build saves projects, checks model packs and records job states. It cannot run local inference. Use the Windows desktop app for local image generation.'}
               </p>
             </div>
           </div>
@@ -326,8 +327,8 @@ export function Home({ onNavigate, onOpenProject, onNewProject }: HomeProps) {
       </section>
 
       <footer className="page-footnote">
-        <span>CreatorPilot AI Studio · v{APP_VERSION} CUDA engine slice</span>
-        <span>Sample art is curated for layout preview. Generated images come only from the local CUDA engine, and a job never completes without a valid PNG.</span>
+        <span>CreatorPilot AI Studio · v{APP_VERSION} local engine slice</span>
+        <span>Sample art is curated for layout preview. Generated images come only from the local engine, and a job never completes without a valid PNG.</span>
       </footer>
     </div>
   );

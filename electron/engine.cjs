@@ -1,4 +1,4 @@
-// Local CUDA engine service for the CreatorPilot desktop app.
+// Local engine service for the CreatorPilot desktop app (NVIDIA CUDA, Intel XPU or CPU).
 // The UI never runs inference itself. This module starts the Python worker (engine/worker.py),
 // forwards JSON-line events to the renderer and checks every output file before a job can complete.
 'use strict';
@@ -22,16 +22,27 @@ function blockedError(message) {
 }
 
 function normalizeHello(info, candidate) {
-  const available = Boolean(info && info.ok && info.cuda && info.torch);
+  // backend: 'cuda' (NVIDIA GPU), 'xpu' (Intel GPU) or 'cpu'. The CPU always works.
+  const backend =
+    info?.backend === 'cuda' || info?.backend === 'xpu' || info?.backend === 'cpu'
+      ? info.backend
+      : info?.cuda
+        ? 'cuda'
+        : info?.ok && info?.torch
+          ? 'cpu'
+          : null;
+  const available = Boolean(info && info.ok && info.torch && backend);
   return {
     available,
+    backend,
     python: candidate ? candidate.command : null,
     pythonArgs: candidate ? candidate.args : [],
     pythonPath: info?.executable ?? null,
     pythonVersion: info?.python ?? null,
     torch: info?.torch ?? null,
     diffusers: info?.diffusers ?? null,
-    cuda: Boolean(info?.cuda),
+    cuda: backend === 'cuda',
+    xpu: backend === 'xpu',
     cudaVersion: info?.cudaVersion ?? null,
     gpuName: info?.gpu ?? null,
     vramGb: info?.vramGb ?? null,
@@ -39,7 +50,7 @@ function normalizeHello(info, candidate) {
     error: available
       ? null
       : info?.error ||
-        'The local CUDA engine is not available. Install Python 3.11 or 3.12 and run engine\\setup-windows.ps1.',
+        'The local engine is not available. Install Python 3.11 or 3.12 and run engine\\setup-windows.ps1.',
   };
 }
 
@@ -202,7 +213,7 @@ class EngineService extends EventEmitter {
       {
         ok: false,
         cuda: false,
-        error: `Python 3.11 or 3.12 was not found.${lastStartError ? ` (${lastStartError})` : ''} Install Python from python.org, then run engine\\setup-windows.ps1 to add PyTorch CUDA and the engine packages.`,
+        error: `Python 3.11 or 3.12 was not found.${lastStartError ? ` (${lastStartError})` : ''} Install Python from python.org, then run engine\\setup-windows.ps1 to add PyTorch and the engine packages.`,
       },
       null,
     );
@@ -462,12 +473,12 @@ class EngineService extends EventEmitter {
   async generate(job) {
     if (!job || typeof job.jobId !== 'string' || !job.jobId) throw new Error('Missing job id.');
     const model = Object.prototype.hasOwnProperty.call(this.catalog, job.modelId) ? this.catalog[job.modelId] : null;
-    if (!model || !model.adapter) throw blockedError('No CUDA engine adapter exists for this model.');
+    if (!model || !model.adapter) throw blockedError('No engine adapter exists for this model.');
     const request = validateRequest(job.request);
     let status = await this.getStatus();
     // The packages may have been installed after the last check. Check again before blocking.
     if (!status.available && this.statusCache) status = await this.refreshStatus();
-    if (!status.available) throw blockedError(status.error || 'The local CUDA engine is not available.');
+    if (!status.available) throw blockedError(status.error || 'The local engine is not available.');
     if (!fs.existsSync(this.workerPath)) throw blockedError('The engine worker file is missing from this installation.');
     const install = await this.modelDownloader.getInstallState(model.id);
     if (!install.installed) {

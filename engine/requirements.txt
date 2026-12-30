@@ -1,5 +1,5 @@
-# Python packages for the CreatorPilot local engine (Windows, NVIDIA CUDA).
-# PyTorch is installed separately with the CUDA wheel index. See setup-windows.ps1.
+# Python packages for the CreatorPilot local engine (Windows, NVIDIA GPU / Intel GPU / CPU).
+# PyTorch is installed separately with the matching wheel index. See setup-windows.ps1.
 diffusers>=0.31
 transformers>=4.44
 accelerate>=1.0

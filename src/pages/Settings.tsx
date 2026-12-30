@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { APP_VERSION, WORKSPACE_STORAGE_KEY } from '../data/catalog';
 import { useWorkspace } from '../context/WorkspaceContext';
+import { engineBackendName, engineDeviceLine } from '../lib/desktop';
 import type { PageKey } from '../types';
 
 interface SettingsProps {
@@ -32,7 +33,7 @@ function formatBytes(bytes: number): string {
 const IMPLEMENTED = [
   'Project workspace with sample templates and local persistence',
   'Model download from Hugging Face with SHA-256 checks (Windows desktop)',
-  'Local SDXL image generation through a PyTorch CUDA worker (Windows desktop)',
+  'Local SDXL image generation through a PyTorch worker (Windows desktop: NVIDIA CUDA, Intel GPU or CPU)',
   'Job state history with honest blocked and failed states and no fake outputs',
   'Model registry with manifest checks, offline pack import and disk verification',
   'Local image import and project asset management',
@@ -152,24 +153,23 @@ export function Settings({ onNavigate }: SettingsProps) {
                 <h3>Inference engine</h3>
                 {engineReady ? (
                   <p>
-                    CUDA ready · {engineStatus?.gpuName ?? 'NVIDIA GPU'}
-                    {engineStatus?.vramGb ? ` · ${engineStatus.vramGb} GB VRAM` : ''} · PyTorch {engineStatus?.torch ?? '—'}
+                    {engineDeviceLine(engineStatus)} · PyTorch {engineStatus?.torch ?? '—'}
                     {engineStatus?.cudaVersion ? ` · CUDA ${engineStatus.cudaVersion}` : ''} · Python {engineStatus?.pythonVersion ?? '—'}
                   </p>
                 ) : (
                   <p>
                     {desktopAvailable
                       ? engineChecking
-                        ? 'Checking the local CUDA engine…'
-                        : engineStatus?.error || 'The local CUDA engine is not available.'
-                      : 'Image generation needs the Windows desktop app. This build cannot run a CUDA engine.'}
+                        ? 'Checking the local engine…'
+                        : engineStatus?.error || 'The local engine is not available.'
+                      : 'Image generation needs the Windows desktop app. This build cannot run a local engine.'}
                   </p>
                 )}
               </div>
               {desktopAvailable ? (
                 <div className="setting-chip-group">
                   <span className={`state-pill ${engineReady ? 'state-completed' : 'state-blocked'}`}>
-                    {engineReady ? 'CUDA ready' : 'Not available'}
+                    {engineReady ? `${engineBackendName(engineStatus)} ready` : 'Not available'}
                   </span>
                   <button className="text-button" onClick={() => void refreshEngine()} disabled={engineChecking}>
                     <RefreshCw size={13} className={engineChecking ? 'spin' : ''} /> Check engine
@@ -315,11 +315,11 @@ export function Settings({ onNavigate }: SettingsProps) {
                 <span className="status-dot is-amber" /> v{APP_VERSION} preview
               </span>
             </div>
-            <h2>CUDA engine slice</h2>
+            <h2>Local engine slice</h2>
             <p className="about-build-lede">
               The v0.3 milestone adds the Windows desktop engine: model download with SHA-256 checks and
-              local SDXL image generation through a PyTorch CUDA worker. Jobs stay honest when the engine is
-              not available.
+              local SDXL image generation through a PyTorch worker. It runs on an NVIDIA GPU (CUDA), an
+              Intel GPU (XPU) or the CPU. Jobs stay honest when the engine is not available.
             </p>
 
             <div className="about-list-group">
@@ -358,9 +358,9 @@ export function Settings({ onNavigate }: SettingsProps) {
               <span className={`status-dot ${engineReady ? 'is-lime' : 'is-amber'}`} />
               <span>
                 {activeModel
-                  ? `${activeModel.name} active · ${engineReady ? 'CUDA ready' : 'engine offline'}`
+                  ? `${activeModel.name} active · ${engineReady ? `${engineBackendName(engineStatus)} ready` : 'engine offline'}`
                   : engineReady
-                    ? 'No active model · CUDA ready'
+                    ? `No active model · ${engineBackendName(engineStatus)} ready`
                     : 'No active model'}
               </span>
             </div>

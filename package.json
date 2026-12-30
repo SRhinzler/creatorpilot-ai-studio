@@ -1,7 +1,7 @@
 {
   "name": "creatorpilot-ai-studio",
   "private": true,
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "CreatorPilot AI Studio — a local-first creative workspace.",
   "author": "CreatorPilot",
   "type": "module",

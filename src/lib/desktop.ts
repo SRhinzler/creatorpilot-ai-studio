@@ -2,6 +2,8 @@
 // Android builds, where no local engine or model downloader exists.
 import type { ModelRecord } from '../types';
 
+export type EngineBackend = 'cuda' | 'xpu' | 'cpu';
+
 export interface EngineStatus {
   available: boolean;
   python: string | null;
@@ -9,12 +11,39 @@ export interface EngineStatus {
   pythonVersion?: string | null;
   torch?: string | null;
   diffusers?: string | null;
+  backend?: EngineBackend | null;
   cuda: boolean;
+  xpu?: boolean;
   cudaVersion?: string | null;
   gpuName?: string | null;
   vramGb?: number | null;
   missing?: string[];
   error?: string | null;
+}
+
+// Short name of the device the engine uses. The engine runs on NVIDIA CUDA, Intel XPU or the CPU.
+export function engineBackendName(status: EngineStatus | null | undefined): string {
+  switch (status?.backend) {
+    case 'cuda':
+      return 'CUDA';
+    case 'xpu':
+      return 'Intel GPU';
+    case 'cpu':
+      return 'CPU';
+    default:
+      return status?.cuda ? 'CUDA' : 'Local';
+  }
+}
+
+// One line that says where the engine runs. The CPU is slow and RAM-heavy, so say that clearly.
+export function engineDeviceLine(status: EngineStatus | null | undefined): string {
+  if (!status) return 'Checking the local engine…';
+  if (status.backend === 'cpu' || (!status.backend && !status.cuda)) {
+    return 'CPU mode · generation is slow and needs a lot of RAM';
+  }
+  const name = engineBackendName(status);
+  const device = status.gpuName ?? (name === 'Intel GPU' ? 'Intel GPU' : 'GPU');
+  return `${name} ready · ${device}${status.vramGb ? ` · ${status.vramGb} GB VRAM` : ''}`;
 }
 
 export interface DesktopModelFile {
@@ -164,6 +193,6 @@ export function downloadedModelRecord(base: ModelRecord, info: DesktopModelInfo)
       state: 'verified' as const,
     })),
     compatibilityNote:
-      'Every file matched its SHA-256 checksum during download. The CUDA engine checks VRAM and loads the weights when you generate.',
+      'Every file matched its SHA-256 checksum during download. The engine checks memory and loads the weights when you generate.',
   };
 }

@@ -162,7 +162,7 @@ function loadData(): WorkspaceData {
   }
 }
 
-// Why a job cannot reach the CUDA engine. Returns null when the engine can try to run it.
+// Why a job cannot reach the local engine. Returns null when the engine can try to run it.
 function engineBlockReason(
   model: ModelRecord | undefined,
   desktop: DesktopBridge | null,
@@ -170,10 +170,10 @@ function engineBlockReason(
 ): string | null {
   if (!model) return 'No active, verified local model. Install SDXL Base 1.0 in Model Manager, then activate it.';
   if (!desktop) {
-    return 'The local CUDA engine runs in the Windows desktop app. This browser or Android build cannot load model weights or run inference.';
+    return 'The local engine runs in the Windows desktop app. This browser or Android build cannot load model weights or run inference.';
   }
   if (!status) return 'The local engine check has not finished yet. Wait a moment and try again.';
-  if (!status.available) return status.error || 'The local CUDA engine is not available.';
+  if (!status.available) return status.error || 'The local engine is not available.';
   return null;
 }
 
@@ -639,7 +639,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             ]
           : [
               { state: 'queued', at: now, note: 'Job accepted by the local queue.' },
-              { state: 'validating', at: now, note: 'Prompt, active model and CUDA engine checked. Sending the job to the engine worker.' },
+              { state: 'validating', at: now, note: 'Prompt, active model and engine checked. Sending the job to the engine worker.' },
             ],
       };
 
@@ -692,7 +692,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             at: now,
             note: blockReason
               ? 'Checked prompt, model and engine availability.'
-              : 'Prompt, active model and CUDA engine checked. Sending the job to the engine worker.',
+              : 'Prompt, active model and engine checked. Sending the job to the engine worker.',
           },
           ...(blockReason ? [{ state: 'blocked' as const, at: now, note: blockReason }] : []),
         ],

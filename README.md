@@ -1,8 +1,8 @@
 # CreatorPilot AI Studio
 
-A local-first creative workspace. Version **0.3.2** is the latest patch of the 0.3 desktop engine preview on Windows: real model download with SHA-256 checks and local image generation through a PyTorch CUDA worker. It fixes Python selection, the setup script and engine status updates.
+A local-first creative workspace. Version **0.3.3** is the current source version of the 0.3 desktop engine preview on Windows: real model download with SHA-256 checks and local image generation through a local PyTorch worker. The engine uses an NVIDIA GPU (CUDA), an Intel GPU (XPU) or the CPU. Version 0.3.2 fixed Python selection, the setup script and engine status updates; 0.3.3 removes the CUDA-only requirement.
 
-It is packaged as a **Windows desktop app** (Electron + a local Python engine) and an **Android app** (Capacitor WebView), and it also runs as a normal web app. The workspace, projects, job history and model registry work everywhere. The CUDA engine and automatic model download run only in the Windows desktop app. There is no account, no cloud inference and no telemetry.
+It is packaged as a **Windows desktop app** (Electron + a local Python engine) and an **Android app** (Capacitor WebView), and it also runs as a normal web app. The workspace, projects, job history and model registry work everywhere. The local engine and automatic model download run only in the Windows desktop app. There is no account, no cloud inference and no telemetry.
 
 **Published build:** GitHub release `v0.3.2` has the Windows installer and portable ZIP (engine preview). Models are not bundled: install SDXL Base 1.0 from **Models** in the app (section 3). The Android APK on the release page is still the `v0.2.0` build and has no engine.
 
@@ -13,7 +13,7 @@ It is packaged as a **Windows desktop app** (Electron + a local Python engine) a
 | Item | Requirement |
 | --- | --- |
 | OS | Windows 10/11 (x64) |
-| GPU | NVIDIA GPU with a current driver. SDXL needs about 8 GB VRAM; below 12 GB the worker keeps only the active sub-model on the GPU (CPU offload). |
+| GPU | Optional. NVIDIA GPU with a current driver (CUDA), Intel Arc / Core Ultra GPU (XPU), or no GPU at all (CPU). On the CPU, SDXL generation is slow and needs a lot of RAM. With an NVIDIA GPU, SDXL needs about 8 GB VRAM; below 12 GB the worker keeps only the active sub-model on the GPU (CPU offload). |
 | Python | Python 3.11 or 3.12 (64-bit) from python.org, with `Add python.exe to PATH` ticked. |
 | Disk | About 8 GB free for SDXL Base 1.0. The model is stored in the app data folder, not in the install folder. |
 | Network | Only for the model download. After the install, generation works offline. |
@@ -33,10 +33,10 @@ The app itself does not bundle Python, PyTorch or model weights. `engine\setup-w
    ```
 
    For the portable ZIP, use the `engine\setup-windows.ps1` inside the unzipped folder instead.
-   This installs PyTorch with CUDA (`https://download.pytorch.org/whl/cu128`), `diffusers`, `transformers`, `accelerate`, `safetensors` and `Pillow`, then runs the engine self-check. The script stops with an error if the self-check does not pass, and it prints the full path of the Python it used.
-3. Start the app. The sidebar shows **CUDA engine ready** with your GPU name when the engine check passes. If it does not, the sidebar and **Settings → Inference engine** show the exact reason.
+   By default the script picks the PyTorch build for your computer: CUDA when it finds an NVIDIA GPU, the CPU wheel otherwise. Use `-Backend XPU` for an Intel Arc or Core Ultra GPU, `-Backend CPU` to force the CPU, or `-Backend CUDA` to force CUDA. It then installs `diffusers`, `transformers`, `accelerate`, `safetensors` and `Pillow`, and runs the engine self-check. The script stops with an error if the self-check does not pass, and it prints the full path of the Python it used and the backend that the engine will use.
+3. Start the app. The sidebar shows **CUDA engine ready**, **Intel GPU engine ready** or **CPU engine ready** when the engine check passes. If it does not, the sidebar and **Settings → Inference engine** show the exact reason.
 
-The app checks these Python commands on Windows: `python`, `py -3.12`, `py -3.11`, `py -3` and `python3`. It uses the first one that reports PyTorch and CUDA. If PyTorch is missing for one Python, the app error shows the full path of that Python. Run the setup again for that interpreter, or set `CP_PYTHON` to the full path of the Python that has PyTorch, before starting the app. The setup script accepts `-Python` and `-CudaIndex` parameters. After you install packages while the app is open, click **Refresh check** on Models or **Check engine** in Settings, or send the job again.
+The app checks these Python commands on Windows: `python`, `py -3.12`, `py -3.11`, `py -3` and `python3`. It uses the first one that reports a working engine (PyTorch and the engine packages). If PyTorch is missing for one Python, the app error shows the full path of that Python. Run the setup again for that interpreter, or set `CP_PYTHON` to the full path of the Python that has PyTorch, before starting the app. The setup script accepts the `-Python`, `-Backend`, `-CudaIndex`, `-XpuIndex` and `-CpuIndex` parameters. After you install packages while the app is open, click **Refresh check** on Models or **Check engine** in Settings, or send the job again.
 
 ## 3. Install a model and generate an image
 
@@ -69,7 +69,7 @@ Nothing is uploaded. Prompts, seeds and images stay on the device.
 ## 4. What works in this version
 
 - **Model install (Windows desktop)** — SDXL Base 1.0 download from Hugging Face, per-file SHA-256 check, resume, cancel, disk-space check, verify on disk, remove.
-- **Local image generation (Windows desktop)** — SDXL Base 1.0 through `engine/worker.py` (diffusers, PyTorch CUDA, fp16, CPU offload below 12 GB VRAM, VAE tiling, attention slicing). Negative prompt, style, aspect ratio, quality presets, steps, guidance, seed and batch (1, 2, 4).
+- **Local image generation (Windows desktop)** — SDXL Base 1.0 through `engine/worker.py` (diffusers, PyTorch, NVIDIA CUDA / Intel XPU / CPU, fp16 on GPUs and float32 on the CPU, CPU offload below 12 GB VRAM, VAE tiling, attention slicing). Negative prompt, style, aspect ratio, quality presets, steps, guidance, seed and batch (1, 2, 4).
 - **Job queue** — explicit states, live step progress, cancel, retry, honest blocked and failed states. A job only reports `completed` after the output PNG is validated.
 - **Model Manager** — capability check (GPU and VRAM from the engine once available), catalogue, offline pack import with manifest checks, SHA-256 verification, activation and removal.
 - **Overview, Image Studio, Settings, project assets, module blueprints** — as in v0.2.0.
@@ -77,7 +77,7 @@ Nothing is uploaded. Prompts, seeds and images stay on the device.
 ### Not in this version
 
 - No automatic download or engine adapter for the other catalogue entries (LTX-Video, Real-ESRGAN, Piper). They still need an offline pack, and the engine has no adapter for them yet.
-- No automatic download or CUDA engine on Android or in the web build. Those builds keep the honest blocked state.
+- No automatic download or local engine on Android or in the web build. Those builds keep the honest blocked state.
 - No persistent pack weight storage for offline packs (metadata only); installed models keep their files in the model library.
 - No video, voice, audio, timeline or MP4 export. No code signing, auto-update or cloud sync.
 
@@ -134,7 +134,7 @@ Offline packs still work on every platform and do not need a network connection.
 4. Choose **Verify pack**, then **Register model**.
 5. Use **Activate** in the registry, then open **Image Studio** and choose **Generate image**.
 
-The test pack contains no weights, so the engine blocks the job with “No CUDA engine adapter exists for this model.” That is expected for a test pack.
+The test pack contains no weights, so the engine blocks the job with “No engine adapter exists for this model.” That is expected for a test pack.
 
 Manifest shape:
 
@@ -197,7 +197,7 @@ cd android && ./gradlew assembleRelease
 
 Output: `android/app/build/outputs/apk/release/app-release.apk`. Without the `CP_ANDROID_*` variables the release APK is left unsigned.
 
-The Android project keeps version `0.2.0` (code `2`), app ID `com.creatorpilot.aistudio`, min SDK `26`, compile/target SDK `37`. The Android build shares the web UI, so it shows the CUDA engine as unavailable and has no model download. Android on-device inference is separate work.
+The Android project keeps version `0.2.0` (code `2`), app ID `com.creatorpilot.aistudio`, min SDK `26`, compile/target SDK `37`. The Android build shares the web UI, so it shows the local engine as unavailable and has no model download. Android on-device inference is separate work.
 
 ## 9. Project structure
 
@@ -210,9 +210,9 @@ electron/
   engine.cjs           Python discovery, worker process, job events, PNG output validation
   installer.nsi        Windows installer script (NSIS 3)
 engine/
-  worker.py            Local SDXL worker (diffusers + PyTorch CUDA), JSON-lines protocol
+  worker.py            Local SDXL worker (diffusers + PyTorch CUDA / XPU / CPU), JSON-lines protocol
   requirements.txt     diffusers, transformers, accelerate, safetensors, Pillow
-  setup-windows.ps1    One-time Windows setup (PyTorch CUDA wheel + packages + self-check)
+  setup-windows.ps1    One-time Windows setup (matching PyTorch wheel + packages + self-check)
 android/               Capacitor 9 native Android project
 scripts/
   make-icons.mjs       App icon, ICO and Android launcher/splash generator
@@ -236,7 +236,7 @@ release/               Built installers and packages (ignored by git)
 | --- | --- |
 | Phase 0 — Foundation hardening | Typed web workspace, persistent state, error handling, Windows and Android shells |
 | Phase 1 — Hardware and model manager | Engine GPU/VRAM report, catalogue download with SHA-256 checks, manifest checks, pack verification, activation, disk verify |
-| Phase 2 — Image Engine | SDXL Base 1.0 generation through a local PyTorch CUDA worker, honest job states, cancellation and validated PNG output (Windows desktop) |
+| Phase 2 — Image Engine | SDXL Base 1.0 generation through a local PyTorch worker (NVIDIA CUDA, Intel XPU or CPU), honest job states, cancellation and validated PNG output (Windows desktop) |
 | Phase 3+ | Module blueprints only, with entry gates from the plan. No adapters for video, upscaling or speech yet. |
 
 ## 11. Build verification and limits
@@ -247,7 +247,7 @@ What was checked in the Linux cloud build environment (no NVIDIA GPU, no Windows
 - **Engine module tests** — `npm run test:engine` passes 9 tests: catalogue digest format, verified download, wrong-digest rejection and deletion, cancel + resume with a `Range` request, disk verification detecting a one-byte change, removal, request validation, and `EngineService` forwarding worker states and rejecting a non-PNG output (using a fake worker process).
 - **Live download check** — `model-download.cjs` downloaded the real `model_index.json` from `stabilityai/stable-diffusion-xl-base-1.0` on Hugging Face and accepted it after checking its SHA-256. The four weight files (6.9 GB) were not downloaded in full here.
 - **UI flows** — a headless Chromium test drove the built UI in web mode and in desktop mode with a mocked preload bridge: install with progress and per-file display, the verified state, activation, generation progress, completed PNG shown as a project asset, cancel, retry, verify files on disk, remove, blocked state when the engine is unavailable, and the Activity drawer. The mock proves the UI wiring, not the real engine.
-- **Worker** — `python3 engine/worker.py --hello` runs and reports the real status (here: “PyTorch is not installed”, because it is not installed in this container). `py_compile` passes. The CUDA generation path has **not** run on a GPU, because this environment has no NVIDIA GPU and no PyTorch CUDA.
+- **Worker** — `python3 engine/worker.py --hello` runs and reports the real status (here: “PyTorch is not installed”, because it is not installed in this container). `py_compile` passes. The CUDA, XPU and CPU generation paths have **not** run on real hardware, because this environment has no GPU, no Windows machine and no PyTorch.
 - **Windows packages** — built with `npm run package:win` and NSIS; contents were inspected, including `engine/` and `electron/preload.cjs`. The app and the engine were **not** launched on Windows, and the Electron shell was **not** started here (no display).
 
 Before you rely on local generation, run the app on your Windows RTX machine, run `engine\setup-windows.ps1`, install SDXL Base 1.0, and generate one test image. Treat this as an engine preview: the first job's speed and VRAM use depend on your GPU, driver and PyTorch build, and they have not been measured here.

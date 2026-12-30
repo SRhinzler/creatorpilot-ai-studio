@@ -23,6 +23,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { isTerminalState, useWorkspace } from '../context/WorkspaceContext';
+import { engineBackendName, engineDeviceLine } from '../lib/desktop';
 import type { GenerationJob, JobState, PageKey, Project } from '../types';
 
 interface ImageStudioProps {
@@ -210,7 +211,7 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
       notify('No image was generated. The job was blocked; open Activity for details.', 'warning');
       if (settings.autoOpenJobs) onOpenJobs();
     } else {
-      notify('Job sent to the local CUDA engine. Progress is shown below and in Activity.', 'info');
+      notify('Job sent to the local engine. Progress is shown below and in Activity.', 'info');
     }
   }, [
     project,
@@ -340,12 +341,12 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
 
   const engineReady = Boolean(engineStatus?.available);
   const engineDetail = engineReady
-    ? `CUDA ready · ${engineStatus?.gpuName ?? 'GPU'}${engineStatus?.vramGb ? ` · ${engineStatus.vramGb} GB VRAM` : ''}`
+    ? engineDeviceLine(engineStatus)
     : engineStatus === null && !desktopAvailable
-      ? 'Only the Windows desktop app includes the local CUDA engine.'
+      ? 'Only the Windows desktop app includes the local engine.'
       : engineChecking || engineStatus === null
         ? 'Checking the local engine…'
-        : engineStatus.error || 'The local CUDA engine is not available.';
+        : engineStatus.error || 'The local engine is not available.';
 
   const readiness = [
     {
@@ -364,7 +365,7 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
         : 'Activate a verified image model in Model Manager.',
     },
     {
-      label: 'Local CUDA engine',
+      label: 'Local engine',
       ok: engineReady,
       detail: engineDetail,
     },
@@ -385,7 +386,7 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
         </div>
         <span className="phase-badge">
           <span className={`status-dot ${engineReady ? 'is-lime' : 'is-amber'}`} />
-          v0.3 slice · {engineReady ? 'CUDA engine ready' : 'Engine offline'}
+          v0.3 slice · {engineReady ? `${engineBackendName(engineStatus)} engine ready` : 'Engine offline'}
         </span>
       </section>
 
@@ -759,7 +760,7 @@ export function ImageStudio({ onNavigate, onOpenJobs, onNewProject }: ImageStudi
                   {previewAsset.source === 'curated-sample'
                     ? 'Sample art for layout preview. Not created by local AI.'
                     : previewAsset.source === 'engine-output'
-                      ? 'Generated on this device by the local CUDA engine. The PNG is in the app output folder.'
+                      ? 'Generated on this device by the local engine. The PNG is in the app output folder.'
                       : 'Imported into this project. Stored as a local data URL.'}
                 </span>
               </div>

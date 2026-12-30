@@ -13,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { isTerminalState, useWorkspace } from '../context/WorkspaceContext';
+import { engineDeviceLine } from '../lib/desktop';
 import type { GenerationJob, JobState } from '../types';
 
 interface JobDrawerProps {
@@ -69,7 +70,7 @@ function JobCard({ job }: { job: GenerationJob }) {
   const handleRetry = () => {
     const result = retryJob(job.id);
     if (result === 'started') {
-      notify('Job queued again and sent to the local CUDA engine.', 'info');
+      notify('Job queued again and sent to the local engine.', 'info');
     } else {
       notify('Job queued again. It is still blocked; open the job for the exact reason.', 'warning');
     }
@@ -233,9 +234,9 @@ export function JobDrawer({ open, onClose }: JobDrawerProps) {
           <span className={`status-dot ${engineReady ? 'is-lime' : 'is-amber'}`} />
           <p>
             {engineReady
-              ? `CUDA engine ready · ${engineStatus?.gpuName ?? 'GPU'}${engineStatus?.vramGb ? ` · ${engineStatus.vramGb} GB VRAM` : ''}. Jobs run on this device.`
+              ? `${engineDeviceLine(engineStatus)}. Jobs run on this device.`
               : engineChecking
-                ? 'Checking the local CUDA engine…'
+                ? 'Checking the local engine…'
                 : engineStatus?.error ||
                   'Engine offline. This build records job state and keeps the exact blocker. It does not run AI inference.'}
           </p>

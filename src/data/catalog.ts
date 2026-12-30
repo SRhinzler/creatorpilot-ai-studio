@@ -6,7 +6,7 @@ import type {
   Template,
 } from '../types';
 
-export const APP_VERSION = '0.3.2';
+export const APP_VERSION = '0.3.3';
 export const WORKSPACE_STORAGE_KEY = 'creatorpilot.workspace.v1';
 
 export const SAMPLE_ASSETS: Record<string, SampleAsset> = {
@@ -185,7 +185,7 @@ export const MODEL_CATALOG: ModelRecord[] = [
       vramGb: 10,
       ramGb: 16,
       diskGb: 8,
-      runtime: 'diffusers · PyTorch CUDA',
+      runtime: 'diffusers · PyTorch (CUDA / XPU / CPU)',
     },
     license: {
       name: 'CreativeML OpenRAIL++-M',
@@ -213,7 +213,7 @@ export const MODEL_CATALOG: ModelRecord[] = [
       vramGb: 12,
       ramGb: 24,
       diskGb: 12,
-      runtime: 'PyTorch · CUDA',
+      runtime: 'PyTorch · CUDA / XPU / CPU',
     },
     license: {
       name: 'Model card terms — review required',

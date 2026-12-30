@@ -35,6 +35,8 @@ import { MODEL_CATALOG } from '../data/catalog';
 import { detectHardware, formatGb, type HardwareSnapshot } from '../lib/hardware';
 import {
   downloadedModelRecord,
+  engineBackendName,
+  engineDeviceLine,
   getDesktop,
   type DesktopCatalog,
   type DesktopModelInfo,
@@ -229,9 +231,9 @@ export function Models() {
   const handleActivate = (model: ModelRecord) => {
     if (activateModel(model.id)) {
       if (engineStatus?.available) {
-        notify(`${model.name} is active. Jobs can now run on the local CUDA engine.`, 'success');
+        notify(`${model.name} is active. Jobs can now run on the local engine.`, 'success');
       } else {
-        notify(`${model.name} is active. Image generation still needs the local CUDA engine.`, 'success');
+        notify(`${model.name} is active. Image generation still needs the local engine.`, 'success');
       }
     } else {
       notify('Only a model with verified files can be activated.', 'error');
@@ -392,7 +394,7 @@ export function Models() {
             </h3>
             <p>
               {engineStatus?.gpuName
-                ? `Reported by the CUDA engine${engineStatus.vramGb ? ` · ${engineStatus.vramGb} GB VRAM` : ''}`
+                ? `Reported by the local engine${engineStatus.vramGb ? ` · ${engineStatus.vramGb} GB VRAM` : ''}`
                 : hardware?.gpuSource === 'webgl'
                   ? 'Reported by WebGL'
                   : 'Not exposed by this browser'}
@@ -437,10 +439,10 @@ export function Models() {
               </span>
               <span className="hardware-kicker">Inference engine</span>
             </div>
-            <h3>{engineChecking ? 'Checking…' : engineReady ? 'CUDA ready' : 'Not available'}</h3>
+            <h3>{engineChecking ? 'Checking…' : engineReady ? `${engineBackendName(engineStatus)} ready` : 'Not available'}</h3>
             {engineReady ? (
               <p>
-                PyTorch {engineStatus?.torch ?? '—'}
+                {engineDeviceLine(engineStatus)} · PyTorch {engineStatus?.torch ?? '—'}
                 {engineStatus?.cudaVersion ? ` · CUDA ${engineStatus.cudaVersion}` : ''} · Python {engineStatus?.pythonVersion ?? '—'}
               </p>
             ) : (
@@ -874,7 +876,7 @@ export function Models() {
             <span>04</span>
             <div>
               <strong>Activate and generate</strong>
-              <p>The CUDA worker checks VRAM, loads the weights and writes a PNG to the project.</p>
+              <p>The engine checks memory, loads the weights and writes a PNG to the project.</p>
             </div>
           </li>
         </ol>
@@ -890,7 +892,7 @@ function engineStatusText(
   checking: boolean,
   error: string | null | undefined,
 ): string {
-  if (checking) return 'Checking Python, PyTorch and CUDA…';
-  if (!desktop) return 'Image generation needs the Windows desktop app. This build cannot run a CUDA engine.';
-  return error || 'The local CUDA engine is not available.';
+  if (checking) return 'Checking Python, PyTorch and the device…';
+  if (!desktop) return 'Image generation needs the Windows desktop app. This build cannot run a local engine.';
+  return error || 'The local engine is not available.';
 }

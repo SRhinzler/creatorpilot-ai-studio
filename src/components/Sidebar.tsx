@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { APP_VERSION } from '../data/catalog';
+import { engineBackendName } from '../lib/desktop';
 import type { PageKey } from '../types';
 
 interface NavItem {
@@ -121,7 +122,7 @@ export function Sidebar({ page, open, onClose, onNavigate }: SidebarProps) {
           <button className="engine-card" onClick={() => handleNavigate('models')}>
             <span className="engine-card-top">
               <span className={`status-dot ${engineReady ? 'is-lime' : 'is-amber'}`} />
-              <span>{engineReady ? 'CUDA engine ready' : 'Engine not connected'}</span>
+              <span>{engineReady ? `${engineBackendName(engineStatus)} engine ready` : 'Engine not connected'}</span>
               <ChevronRight size={14} />
             </span>
             <span className="engine-card-copy">

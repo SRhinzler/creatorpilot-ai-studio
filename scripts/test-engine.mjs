@@ -288,7 +288,7 @@ test('engine service forwards worker states and only completes on a checked PNG'
 def emit(obj):
     print(json.dumps(obj), flush=True)
 
-info = {"python": "3.12", "torch": "test", "diffusers": "test", "cuda": True, "cudaVersion": "12.8", "gpu": "Test GPU", "vramGb": 8.0, "ok": True}
+info = {"python": "3.12", "torch": "test", "diffusers": "test", "backend": "cuda", "cuda": True, "cudaVersion": "12.8", "gpu": "Test GPU", "vramGb": 8.0, "ok": True}
 if "--hello" in sys.argv:
     print(json.dumps(info))
     sys.exit(0)
@@ -418,12 +418,31 @@ test('engine check tries every Python candidate and keeps one with PyTorch', asy
   }
 });
 
-test('engine status is only available when CUDA and PyTorch are both present', () => {
-  assert.equal(normalizeHello({ ok: true, cuda: true, torch: '2.7.0', python: '3.12.0' }, null).available, true);
+test('engine status accepts NVIDIA CUDA, Intel XPU and CPU, and needs PyTorch', () => {
+  const cuda = normalizeHello({ ok: true, cuda: true, torch: '2.7.0', python: '3.12.0' }, null);
+  assert.equal(cuda.available, true);
+  assert.equal(cuda.backend, 'cuda');
+  assert.equal(cuda.cuda, true);
   assert.equal(normalizeHello({ ok: true, cuda: true, torch: '2.7.0', python: '3.12.0', executable: '/x/python' }, null).pythonPath, '/x/python');
-  const noCuda = normalizeHello({ ok: false, cuda: false, torch: '2.7.0', error: 'PyTorch cannot see a CUDA GPU.' }, null);
-  assert.equal(noCuda.available, false);
-  assert.match(noCuda.error, /CUDA/);
-  const missing = normalizeHello({ ok: false, cuda: false, missing: ['torch'], error: 'PyTorch is not installed.' }, null);
-  assert.equal(missing.available, false);
+
+  // Intel GPU (XPU) and CPU-only machines are valid engines too.
+  const xpu = normalizeHello({ ok: true, backend: 'xpu', xpu: true, cuda: false, torch: '2.9.0+xpu', gpu: 'Intel Arc', vramGb: 8 }, null);
+  assert.equal(xpu.available, true);
+  assert.equal(xpu.backend, 'xpu');
+  assert.equal(xpu.cuda, false);
+  assert.equal(xpu.gpuName, 'Intel Arc');
+  const cpu = normalizeHello({ ok: true, backend: 'cpu', cuda: false, xpu: false, torch: '2.9.0+cpu', gpu: 'CPU' }, null);
+  assert.equal(cpu.available, true);
+  assert.equal(cpu.backend, 'cpu');
+  // An older worker that reports ok=true with a CUDA build but no GPU falls back to the CPU.
+  const oldHello = normalizeHello({ ok: true, cuda: false, torch: '2.11.0+cu128' }, null);
+  assert.equal(oldHello.available, true);
+  assert.equal(oldHello.backend, 'cpu');
+
+  const noTorch = normalizeHello({ ok: false, cuda: false, missing: ['torch'], error: 'PyTorch is not installed.' }, null);
+  assert.equal(noTorch.available, false);
+  assert.equal(noTorch.backend, null);
+  const failing = normalizeHello({ ok: false, cuda: false, torch: '2.7.0', error: 'PyTorch cannot see a CUDA GPU.' }, null);
+  assert.equal(failing.available, false);
+  assert.match(failing.error, /CUDA/);
 });

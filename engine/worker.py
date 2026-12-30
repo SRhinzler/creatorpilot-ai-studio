@@ -2,7 +2,8 @@
 """CreatorPilot local inference worker.
 
 The Electron desktop app starts this file and talks to it with JSON lines on stdin (commands)
-and stdout (events). It loads Stable Diffusion XL from a verified local folder with PyTorch CUDA.
+and stdout (events). It loads Stable Diffusion XL from a verified local folder with PyTorch.
+It uses an NVIDIA GPU (CUDA), an Intel GPU (XPU) or the CPU, in that order.
 Nothing is uploaded and no model is downloaded here.
 
 Commands:
@@ -13,7 +14,7 @@ Commands:
   {"type": "unload"}
   {"type": "shutdown"}
 
-Run `python worker.py --hello` to print one JSON line with the Python, PyTorch and CUDA status.
+Run `python worker.py --hello` to print one JSON line with the Python, PyTorch and device status.
 """
 from __future__ import annotations
 
@@ -36,13 +37,71 @@ def emit(payload: dict) -> None:
     sys.stdout.flush()
 
 
+def detect_backend(torch) -> dict:  # noqa: ANN001
+    """Pick the best available device: NVIDIA CUDA, Intel XPU or the CPU."""
+    info: dict = {"backend": "cpu", "device": "cpu", "gpu": "CPU"}
+    try:
+        if torch.cuda.is_available():
+            props = torch.cuda.get_device_properties(0)
+            info.update(
+                {
+                    "backend": "cuda",
+                    "device": "cuda",
+                    "gpu": props.name,
+                    "vramGb": round(props.total_memory / (1024 ** 3), 2),
+                    "cudaVersion": torch.version.cuda,
+                }
+            )
+            return info
+    except Exception as exc:  # noqa: BLE001
+        info["cudaError"] = f"CUDA check failed: {exc}"
+    try:
+        xpu = getattr(torch, "xpu", None)
+        if xpu is not None and xpu.is_available():
+            name = "Intel GPU"
+            memory = None
+            try:
+                props = xpu.get_device_properties(0)
+                name = getattr(props, "name", name) or name
+                total = getattr(props, "total_memory", None)
+                if total:
+                    memory = round(total / (1024 ** 3), 2)
+            except Exception:  # noqa: BLE001
+                pass
+            info.update({"backend": "xpu", "device": "xpu", "gpu": name})
+            if memory:
+                info["vramGb"] = memory
+            return info
+    except Exception as exc:  # noqa: BLE001
+        info["xpuError"] = f"XPU check failed: {exc}"
+    return info
+
+
+def clear_device_cache(torch) -> None:  # noqa: ANN001
+    """Free cached GPU memory for CUDA and Intel XPU. It is safe on any device."""
+    try:
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        xpu = getattr(torch, "xpu", None)
+        if xpu is not None and xpu.is_available():
+            xpu.empty_cache()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def module_info() -> dict:
-    """Report Python, PyTorch, CUDA and GPU details without loading any model."""
+    """Report Python, PyTorch, device and package details without loading any model."""
     info: dict = {
         "python": platform.python_version(),
         "executable": sys.executable,
         "missing": [],
         "cuda": False,
+        "xpu": False,
+        "backend": None,
+        "device": None,
         "ok": False,
     }
     try:
@@ -68,20 +127,15 @@ def module_info() -> dict:
         except Exception:  # noqa: BLE001
             info["missing"].append(name)
 
-    try:
-        info["cuda"] = bool(torch.cuda.is_available())
-    except Exception as exc:  # noqa: BLE001
-        info["cuda"] = False
-        info["error"] = f"CUDA check failed: {exc}"
-    if info["cuda"]:
-        try:
-            props = torch.cuda.get_device_properties(0)
-            info["gpu"] = props.name
-            info["vramGb"] = round(props.total_memory / (1024 ** 3), 2)
-            info["cudaVersion"] = torch.version.cuda
-        except Exception as exc:  # noqa: BLE001
-            info["cuda"] = False
-            info["error"] = f"CUDA device query failed: {exc}"
+    device = detect_backend(torch)
+    info["backend"] = device["backend"]
+    info["device"] = device["device"]
+    info["gpu"] = device.get("gpu")
+    info["cuda"] = device["backend"] == "cuda"
+    info["xpu"] = device["backend"] == "xpu"
+    for key in ("vramGb", "cudaVersion", "cudaError", "xpuError"):
+        if key in device:
+            info[key] = device[key]
 
     if info["missing"]:
         info["error"] = (
@@ -89,13 +143,8 @@ def module_info() -> dict:
             + ", ".join(info["missing"])
             + f". Run engine\\setup-windows.ps1 -Python \"{sys.executable}\"."
         )
-    elif not info["cuda"] and not info.get("error"):
-        info["error"] = (
-            f"PyTorch cannot see a CUDA GPU for this Python ({sys.executable}). "
-            f"Install the CUDA build of PyTorch with engine\\setup-windows.ps1 -Python \"{sys.executable}\" "
-            "and update the NVIDIA driver."
-        )
-    elif info["cuda"] and not info["missing"] and not info.get("error"):
+    else:
+        # CUDA, Intel XPU and the CPU are all valid backends. The CPU always works.
         info["ok"] = True
     return info
 
@@ -105,13 +154,14 @@ class Cancelled(Exception):
 
 
 class SDXLAdapter:
-    """Image adapter for Stable Diffusion XL (diffusers, PyTorch, CUDA)."""
+    """Image adapter for Stable Diffusion XL (diffusers, PyTorch, CUDA / XPU / CPU)."""
 
     adapter_id = "sdxl"
 
     def __init__(self) -> None:
         self.pipe = None
         self.model_dir: str | None = None
+        self.device = "cpu"
 
     def load(self, model_dir: str) -> None:
         import torch  # type: ignore
@@ -121,25 +171,32 @@ class SDXLAdapter:
             return
         self.unload()
 
+        device = detect_backend(torch)
+        backend = device["backend"]
+        # CUDA and Intel XPU run in half precision. The CPU runs in float32.
+        dtype = torch.float32 if backend == "cpu" else torch.float16
         pipe = StableDiffusionXLPipeline.from_pretrained(
             model_dir,
-            torch_dtype=torch.float16,
+            torch_dtype=dtype,
             variant="fp16",
             use_safetensors=True,
             local_files_only=True,
             add_watermarker=False,
         )
-        props = torch.cuda.get_device_properties(0)
-        vram_gb = props.total_memory / (1024 ** 3)
-        if vram_gb < 12:
-            # Keep only the active sub-model on the GPU so SDXL fits on 8 GB cards.
-            pipe.enable_model_cpu_offload()
-            pipe.enable_attention_slicing()
-        else:
-            pipe.to("cuda")
+        if backend == "cuda":
+            if device.get("vramGb", 0) < 12:
+                # Keep only the active sub-model on the GPU so SDXL fits on 8 GB cards.
+                pipe.enable_model_cpu_offload()
+            else:
+                pipe.to("cuda")
+        elif backend == "xpu":
+            pipe.to("xpu")
+        # On the CPU the pipeline stays on the CPU. Slicing keeps memory use low.
+        pipe.enable_attention_slicing()
         pipe.enable_vae_tiling()
         self.pipe = pipe
         self.model_dir = model_dir
+        self.device = backend
 
     def unload(self) -> None:
         if self.pipe is not None:
@@ -149,11 +206,9 @@ class SDXLAdapter:
         gc.collect()
         try:
             import torch  # type: ignore
-
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
         except Exception:  # noqa: BLE001
-            pass
+            return
+        clear_device_cache(torch)
 
     def generate(self, request: dict, job_id: str, cancel_event: threading.Event) -> list[dict]:
         import torch  # type: ignore
@@ -204,7 +259,8 @@ class SDXLAdapter:
                     )
                 return callback_kwargs
 
-            generator = torch.Generator(device="cuda").manual_seed(image_seed)
+            generator_device = self.device if self.device in ("cuda", "xpu") else "cpu"
+            generator = torch.Generator(device=generator_device).manual_seed(image_seed)
             result = pipe(
                 prompt=prompt,
                 negative_prompt=negative,
@@ -239,10 +295,16 @@ def friendly_error(exc: Exception) -> str:
     """Turn common engine failures into one clear sentence for the job record."""
     name = type(exc).__name__
     text = str(exc)
-    if "out of memory" in text.lower() or "OutOfMemory" in name:
+    lowered = text.lower()
+    if (
+        "out of memory" in lowered
+        or "outofmemory" in name.lower()
+        or "can't allocate memory" in lowered
+        or "not enough memory" in lowered
+    ):
         return (
-            "CUDA ran out of memory. Close other GPU apps, choose Draft quality, use a smaller image size, "
-            "or lower the batch to 1."
+            "The device ran out of memory. Close other apps, choose Draft quality, use a smaller image size, "
+            "or lower the batch to 1. The CPU has less memory than a GPU, so small sizes work best."
         )
     if isinstance(exc, FileNotFoundError):
         return f"A model file or folder is missing: {text}. Run Install again in Model Manager to repair the model."
@@ -309,12 +371,17 @@ def run_worker() -> None:
                         "type": "state",
                         "job_id": job_id,
                         "state": "loading_model",
-                        "note": "Loading SDXL weights from local disk onto the GPU. This can take up to a minute the first time.",
+                        "note": "Loading SDXL weights from local disk. This can take up to a minute the first time.",
                     }
                 )
                 adapter.load(message["model_dir"])
                 emit({"type": "model_loaded", "job_id": job_id, "model_dir": message["model_dir"]})
-            emit({"type": "state", "job_id": job_id, "state": "running", "note": "Running diffusion steps on the GPU."})
+            device_label = {
+                "cuda": "the GPU",
+                "xpu": "the Intel GPU",
+                "cpu": "the CPU (this is slow)",
+            }.get(adapter.device, "the device")
+            emit({"type": "state", "job_id": job_id, "state": "running", "note": f"Running diffusion steps on {device_label}."})
             outputs = adapter.generate(request, job_id, cancel_event)
             emit({"type": "result", "job_id": job_id, "outputs": outputs})
         except Cancelled:
@@ -332,8 +399,7 @@ def run_worker() -> None:
             try:
                 import torch  # type: ignore
 
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
+                clear_device_cache(torch)
             except Exception:  # noqa: BLE001
                 pass
         finally:
@@ -344,8 +410,8 @@ def run_worker() -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="CreatorPilot local CUDA worker")
-    parser.add_argument("--hello", action="store_true", help="Print Python, PyTorch and CUDA status as JSON and exit.")
+    parser = argparse.ArgumentParser(description="CreatorPilot local engine worker")
+    parser.add_argument("--hello", action="store_true", help="Print Python, PyTorch and device status as JSON and exit.")
     args = parser.parse_args()
     if args.hello:
         print(json.dumps(module_info()))
