@@ -175,14 +175,17 @@ class SDXLAdapter:
         backend = device["backend"]
         # CUDA and Intel XPU run in half precision. The CPU runs in float32.
         dtype = torch.float32 if backend == "cpu" else torch.float16
-        pipe = StableDiffusionXLPipeline.from_pretrained(
-            model_dir,
+        # The fp16 weight variant is only shipped for the GPU builds. On the CPU the default
+        # (float32) weights are used and cast to float32.
+        load_kwargs = dict(
             torch_dtype=dtype,
-            variant="fp16",
             use_safetensors=True,
             local_files_only=True,
             add_watermarker=False,
         )
+        if backend != "cpu":
+            load_kwargs["variant"] = "fp16"
+        pipe = StableDiffusionXLPipeline.from_pretrained(model_dir, **load_kwargs)
         if backend == "cuda":
             if device.get("vramGb", 0) < 12:
                 # Keep only the active sub-model on the GPU so SDXL fits on 8 GB cards.
@@ -192,8 +195,13 @@ class SDXLAdapter:
         elif backend == "xpu":
             pipe.to("xpu")
         # On the CPU the pipeline stays on the CPU. Slicing keeps memory use low.
-        pipe.enable_attention_slicing()
-        pipe.enable_vae_tiling()
+        # Method names differ between diffusers versions, so guard each call.
+        if hasattr(pipe, "enable_attention_slicing"):
+            pipe.enable_attention_slicing()
+        if hasattr(pipe, "enable_vae_tiling"):
+            pipe.enable_vae_tiling()
+        elif hasattr(pipe, "vae") and hasattr(pipe.vae, "enable_tiling"):
+            pipe.vae.enable_tiling()
         self.pipe = pipe
         self.model_dir = model_dir
         self.device = backend

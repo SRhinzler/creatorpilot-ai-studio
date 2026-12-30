@@ -6,7 +6,7 @@ import type {
   Template,
 } from '../types';
 
-export const APP_VERSION = '0.3.3';
+export const APP_VERSION = '0.3.4';
 export const WORKSPACE_STORAGE_KEY = 'creatorpilot.workspace.v1';
 
 export const SAMPLE_ASSETS: Record<string, SampleAsset> = {
