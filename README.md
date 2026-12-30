@@ -1,6 +1,6 @@
 # CreatorPilot AI Studio
 
-A local-first creative workspace. Version **0.3.4** is the current source version of the 0.3 desktop engine preview on Windows: real model download with SHA-256 checks and local image generation through a local PyTorch worker. The engine uses an NVIDIA GPU (CUDA), an Intel GPU (XPU) or the CPU. Version 0.3.2 fixed Python selection, the setup script and engine status updates; 0.3.3 removes the CUDA-only requirement.
+A local-first creative workspace. Version **0.3.5** is the current source version of the 0.3 desktop engine preview on Windows: real model download with SHA-256 checks and local image generation through a local PyTorch worker. The engine uses an NVIDIA GPU (CUDA), an Intel GPU (XPU) or the CPU. Version 0.3.2 fixed Python selection, the setup script and engine status updates; 0.3.3 removes the CUDA-only requirement.
 
 It is packaged as a **Windows desktop app** (Electron + a local Python engine) and an **Android app** (Capacitor WebView), and it also runs as a normal web app. The workspace, projects, job history and model registry work everywhere. The local engine and automatic model download run only in the Windows desktop app. There is no account, no cloud inference and no telemetry.
 

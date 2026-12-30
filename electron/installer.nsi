@@ -7,7 +7,7 @@ SetCompressorDictSize 32
 CRCCheck on
 
 !define APP_NAME "CreatorPilot AI Studio"
-!define APP_VERSION "0.3.4"
+!define APP_VERSION "0.3.5"
 !define APP_EXE "CreatorPilot AI Studio.exe"
 !define APP_PUBLISHER "CreatorPilot"
 !define APP_REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\CreatorPilotAIStudio"
@@ -23,7 +23,7 @@ BrandingText "CreatorPilot"
 Icon "..\build\icon.ico"
 UninstallIcon "..\build\icon.ico"
 
-VIProductVersion "0.3.4.0"
+VIProductVersion "0.3.5.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${APP_VERSION}"
 VIAddVersionKey /LANG=1033 "FileVersion" "${APP_VERSION}"

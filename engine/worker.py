@@ -175,16 +175,17 @@ class SDXLAdapter:
         backend = device["backend"]
         # CUDA and Intel XPU run in half precision. The CPU runs in float32.
         dtype = torch.float32 if backend == "cpu" else torch.float16
-        # The fp16 weight variant is only shipped for the GPU builds. On the CPU the default
-        # (float32) weights are used and cast to float32.
+        # The catalogue ships the fp16 weight files for every backend. Always ask for the
+        # fp16 variant so diffusers finds model.fp16.safetensors (and the other .fp16
+        # files) instead of looking for the missing model.safetensors. On the CPU the
+        # weights are loaded from those files and cast to float32 by torch_dtype.
         load_kwargs = dict(
             torch_dtype=dtype,
             use_safetensors=True,
             local_files_only=True,
             add_watermarker=False,
+            variant="fp16",
         )
-        if backend != "cpu":
-            load_kwargs["variant"] = "fp16"
         pipe = StableDiffusionXLPipeline.from_pretrained(model_dir, **load_kwargs)
         if backend == "cuda":
             if device.get("vramGb", 0) < 12:
@@ -195,13 +196,25 @@ class SDXLAdapter:
         elif backend == "xpu":
             pipe.to("xpu")
         # On the CPU the pipeline stays on the CPU. Slicing keeps memory use low.
-        # Method names differ between diffusers versions, so guard each call.
+        # Method names differ between diffusers versions, so guard each call. VAE tiling
+        # can fail on some builds; ignore that and keep going without tiling.
         if hasattr(pipe, "enable_attention_slicing"):
-            pipe.enable_attention_slicing()
+            try:
+                pipe.enable_attention_slicing()
+            except Exception:  # noqa: BLE001
+                pass
+        tiling_done = False
         if hasattr(pipe, "enable_vae_tiling"):
-            pipe.enable_vae_tiling()
-        elif hasattr(pipe, "vae") and hasattr(pipe.vae, "enable_tiling"):
-            pipe.vae.enable_tiling()
+            try:
+                pipe.enable_vae_tiling()
+                tiling_done = True
+            except Exception:  # noqa: BLE001
+                tiling_done = False
+        if not tiling_done and hasattr(pipe, "vae") and hasattr(pipe.vae, "enable_tiling"):
+            try:
+                pipe.vae.enable_tiling()
+            except Exception:  # noqa: BLE001
+                pass
         self.pipe = pipe
         self.model_dir = model_dir
         self.device = backend
